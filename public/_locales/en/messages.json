@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "SerpHop: Technical SEO & Redirect Tracer",
+    "description": "Store display name (must be <= 45 characters for Mozilla AMO)"
+  },
+  "extensionDescription": {
+    "message": "1-click technical SEO audit, lossless HTTP/JS redirect path tracer, SSR vs CSR semantic differ, live CWV & 2026 AI/GEO inspector.",
+    "description": "Short extension description (<= 132 characters)"
+  },
+  "extensionActionTitle": {
+    "message": "SerpHop — Technical SEO & Redirect Tracer",
+    "description": "Default toolbar button tooltip"
+  }
+}

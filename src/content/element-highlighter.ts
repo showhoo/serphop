@@ -1,0 +1,147 @@
+/**
+ * Unique CSS selector builder & non-intrusive in-page element highlighter (`data-serphop-highlight`).
+ * Uses `requestAnimationFrame` and `document.createElement` + `textContent` (zero `innerHTML`).
+ */
+
+function escapeCssIdent(ident: string): string {
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+    return CSS.escape(ident);
+  }
+  return ident.replace(/([^a-zA-Z0-9_-])/g, "\\$1");
+}
+
+export function buildUniqueSelector(target: Element | null | undefined): string {
+  if (!target || target.nodeType !== 1) return "";
+
+  if (target.id && target.ownerDocument) {
+    const escapedId = `#${escapeCssIdent(target.id)}`;
+    try {
+      if (target.ownerDocument.querySelectorAll(escapedId).length === 1) {
+        return escapedId;
+      }
+    } catch {
+      // Fall through to path selector
+    }
+  }
+
+  const segments: string[] = [];
+  let cur: Element | null = target;
+  let depth = 0;
+
+  while (cur && cur.nodeType === 1 && depth < 6) {
+    const tag = cur.tagName.toLowerCase();
+    if (tag === "html" || tag === "body") {
+      segments.unshift(tag);
+      break;
+    }
+
+    if (cur.id) {
+      segments.unshift(`#${escapeCssIdent(cur.id)}`);
+      break;
+    }
+
+    let part = tag;
+    const parentEl: Element | null = cur.parentElement;
+    if (parentEl) {
+      const sameTagSiblings = Array.from(parentEl.children).filter(
+        (sib: Element) => sib.tagName === cur!.tagName
+      );
+      if (sameTagSiblings.length > 1) {
+        const idx = sameTagSiblings.indexOf(cur) + 1;
+        part += `:nth-of-type(${idx})`;
+      }
+    }
+    segments.unshift(part);
+    cur = parentEl;
+    depth++;
+  }
+
+  return segments.join(" > ");
+}
+
+let cleanupHighlightTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearExistingHighlight(doc: Document): void {
+  if (cleanupHighlightTimer !== null) {
+    clearTimeout(cleanupHighlightTimer);
+    cleanupHighlightTimer = null;
+  }
+  for (const banner of Array.from(doc.querySelectorAll("[data-serphop-highlight-banner]"))) {
+    banner.remove();
+  }
+  for (const el of Array.from(doc.querySelectorAll("[data-serphop-highlight]"))) {
+    if (el instanceof HTMLElement) {
+      el.style.outline = el.dataset.serphopPrevOutline ?? "";
+      el.style.outlineOffset = el.dataset.serphopPrevOutlineOffset ?? "";
+      el.style.boxShadow = el.dataset.serphopPrevBoxShadow ?? "";
+      delete el.dataset.serphopPrevOutline;
+      delete el.dataset.serphopPrevOutlineOffset;
+      delete el.dataset.serphopPrevBoxShadow;
+    }
+    el.removeAttribute("data-serphop-highlight");
+  }
+}
+
+export function highlightElementInPage(
+  selector: string,
+  label = "SerpHop Target",
+  doc: Document = document
+): { found: boolean; tagName?: string } {
+  if (!selector) return { found: false };
+
+  let target: Element | null = null;
+  try {
+    target = doc.querySelector(selector);
+  } catch {
+    return { found: false };
+  }
+  if (!target) {
+    return { found: false };
+  }
+
+  const applyFrame = () => {
+    clearExistingHighlight(doc);
+    target!.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+    target!.setAttribute("data-serphop-highlight", "true");
+
+    if (target instanceof HTMLElement) {
+      target.dataset.serphopPrevOutline = target.style.outline;
+      target.dataset.serphopPrevOutlineOffset = target.style.outlineOffset;
+      target.dataset.serphopPrevBoxShadow = target.style.boxShadow;
+      target.style.outline = "3px solid #f97316";
+      target.style.outlineOffset = "3px";
+      target.style.boxShadow = "0 0 0 6px rgba(249, 115, 22, 0.28)";
+    }
+
+    const banner = doc.createElement("div");
+    banner.setAttribute("data-serphop-highlight-banner", "true");
+    banner.textContent = `SerpHop · ${label} (${target!.tagName.toLowerCase()})`;
+    banner.style.position = "fixed";
+    banner.style.top = "14px";
+    banner.style.right = "14px";
+    banner.style.zIndex = "2147483646";
+    banner.style.padding = "6px 12px";
+    banner.style.borderRadius = "6px";
+    banner.style.backgroundColor = "#0f172a";
+    banner.style.color = "#f8fafc";
+    banner.style.border = "2px solid #f97316";
+    banner.style.fontFamily = 'ui-monospace, "Cascadia Mono", Consolas, monospace';
+    banner.style.fontSize = "12px";
+    banner.style.fontWeight = "600";
+    banner.style.boxShadow = "0 8px 24px rgba(0, 0, 0, 0.35)";
+    banner.style.pointerEvents = "none";
+    doc.body?.appendChild(banner);
+
+    cleanupHighlightTimer = setTimeout(() => {
+      clearExistingHighlight(doc);
+    }, 3600);
+  };
+
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(applyFrame);
+  } else {
+    applyFrame();
+  }
+
+  return { found: true, tagName: target.tagName.toLowerCase() };
+}

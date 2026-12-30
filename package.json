@@ -1,0 +1,48 @@
+{
+  "name": "serphop",
+  "version": "0.1.0",
+  "description": "SerpHop (搜跃) — Technical SEO 1-Click Audit, Lossless HTTP/JS Redirect Path Tracer, SSR vs CSR Semantic Differ, Live CWV & 2026 GEO Readiness Inspector.",
+  "license": "MIT",
+  "author": "showhoo <hello@isot.si>",
+  "homepage": "https://isot.si/serphop/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/showhoo/serphop.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "files": [
+    "dist-firefox",
+    "dist-chromium",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "serphop",
+    "technical-seo",
+    "redirect-tracer",
+    "ssr-csr-diff",
+    "geo-readiness",
+    "llms-txt",
+    "json-ld",
+    "core-web-vitals",
+    "firefox-extension",
+    "chrome-extension",
+    "manifest-v3"
+  ],
+  "scripts": {
+    "icons": "node scripts/generate-icons.mjs",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "build": "node scripts/generate-icons.mjs && tsc -p tsconfig.json",
+    "test": "node scripts/build-extension.mjs && tsc -p tsconfig.test.json && node --test dist-tests/test/*.test.js",
+    "ext:build": "node scripts/build-extension.mjs",
+    "check": "npm run typecheck && npm run build && npm run test && npm run ext:build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

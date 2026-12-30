@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>SerpHop — Technical SEO &amp; Redirect Tracer</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-view="popup">
+  <header class="topbar">
+    <div class="brand-row">
+      <div class="brand-left">
+        <img class="brand-icon" src="icons/icon-32.png" width="20" height="20" alt="">
+        <span class="brand-name">SerpHop</span>
+        <span id="net-summary-pill" class="pill pill-neutral">—</span>
+        <span id="header-score-pill" class="pill pill-ok" hidden>100</span>
+      </div>
+      <div class="brand-actions">
+        <button type="button" id="btn-lang" class="btn btn-ghost" title="Switch Language (EN / 中文)">中文</button>
+        <button type="button" id="btn-rescan" class="btn btn-ghost" title="Rescan active tab">↻</button>
+        <button type="button" id="btn-open-export" class="btn btn-accent">Export</button>
+        <button type="button" id="btn-pin-sidebar" class="btn btn-ghost" title="Open in persistent Sidebar / Side Panel">Sidebar</button>
+      </div>
+    </div>
+    <div id="inspected-url-bar" class="url-bar" title="">—</div>
+    <div id="live-status" class="live-status" role="status" aria-live="polite"></div>
+  </header>
+
+  <div id="main-tablist" class="tablist" role="tablist" aria-label="SerpHop Audit Sections">
+    <button type="button" role="tab" id="tab-btn-overview" data-tab="overview" aria-selected="true" tabindex="0">Overview</button>
+    <button type="button" role="tab" id="tab-btn-hops" data-tab="hops" aria-selected="false" tabindex="-1">Hops &amp; Headers</button>
+    <button type="button" role="tab" id="tab-btn-ssr" data-tab="ssr" aria-selected="false" tabindex="-1">SSR vs CSR</button>
+    <button type="button" role="tab" id="tab-btn-geo" data-tab="geo" aria-selected="false" tabindex="-1">GEO &amp; Schema</button>
+    <button type="button" role="tab" id="tab-btn-outline" data-tab="outline" aria-selected="false" tabindex="-1">Outline &amp; Links</button>
+    <button type="button" role="tab" id="tab-btn-media" data-tab="media" aria-selected="false" tabindex="-1">Media &amp; Social</button>
+  </div>
+
+  <main class="panels-viewport">
+    <section role="tabpanel" id="panel-overview" aria-labelledby="tab-btn-overview" tabindex="0"></section>
+    <section role="tabpanel" id="panel-hops" aria-labelledby="tab-btn-hops" hidden></section>
+    <section role="tabpanel" id="panel-ssr" aria-labelledby="tab-btn-ssr" hidden></section>
+    <section role="tabpanel" id="panel-geo" aria-labelledby="tab-btn-geo" hidden></section>
+    <section role="tabpanel" id="panel-outline" aria-labelledby="tab-btn-outline" hidden></section>
+    <section role="tabpanel" id="panel-media" aria-labelledby="tab-btn-media" hidden></section>
+  </main>
+
+  <footer class="footer-bar">
+    <span id="footer-note">SerpHop v0.1.0 · 100% Local &amp; Zero Telemetry</span>
+    <a class="footer-link" href="https://isot.si/serphop/" target="_blank" rel="noopener noreferrer">isot.si/serphop</a>
+  </footer>
+
+  <dialog id="export-dialog" class="export-dialog" aria-labelledby="export-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <strong id="export-dialog-title">1-Click Diagnostic Report Export</strong>
+        <button type="button" id="btn-close-export" class="btn btn-ghost" aria-label="Close">✕</button>
+      </div>
+      <div id="export-dialog-body" class="dialog-body"></div>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

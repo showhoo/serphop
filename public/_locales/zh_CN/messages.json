@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "SerpHop 搜跃：技术 SEO 审计与 HTTP 跳转追踪",
+    "description": "中文商店扩展名称（严格 <= 45 字符以满足 Mozilla AMO 上限）"
+  },
+  "extensionDescription": {
+    "message": "一键技术 SEO 深度体检、HTTP/JS 无损跳转链与响应头冲突追踪、SSR 与 CSR 语义级对比、实时 CWV 及 2026 AI/GEO 就绪度审计。",
+    "description": "扩展简介"
+  },
+  "extensionActionTitle": {
+    "message": "SerpHop 搜跃 — 技术 SEO 与跳转追踪",
+    "description": "工具栏按钮默认悬浮提示"
+  }
+}
