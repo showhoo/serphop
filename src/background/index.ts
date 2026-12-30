@@ -105,7 +105,7 @@ function registerTopLevelListeners(): void {
               url: details.url,
             }).catch(() => {});
           }
-        })();
+        })().catch(() => {});
       }
     );
   }

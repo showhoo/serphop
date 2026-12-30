@@ -374,7 +374,8 @@ export async function probeLiveUrlHeaders(
       try {
         outcome = await runHeaderProbe("GET");
       } catch {
-        outcome = headAttempt;
+        // Keep 403 response if GET failed, but do not report 405/501 HEAD rejection as page status
+        outcome = headAttempt.res.status === 403 ? headAttempt : null;
       }
     } else {
       outcome = headAttempt;
@@ -405,8 +406,9 @@ export async function probeLiveUrlHeaders(
 
     const lower = rawName.toLowerCase();
     if (IMPORTANT_HEADER_SET.has(lower)) {
+      const sep = lower === "x-robots-tag" ? "; " : ", ";
       importantHeaders[lower] = importantHeaders[lower]
-        ? `${importantHeaders[lower]}, ${truncatedVal}`
+        ? `${importantHeaders[lower]}${sep}${truncatedVal}`
         : truncatedVal;
     }
   });

@@ -90,11 +90,12 @@ function linkSegmentHasRel(segmentAfterUri: string, targetRel: string): boolean 
 export function extractCanonicalFromLinkHeader(linkHeader: string | undefined): string | null {
   if (!linkHeader) return null;
   for (const seg of splitRfc8288LinkHeader(linkHeader)) {
-    const urlMatch = seg.match(/<\s*([^>]+)\s*>/);
-    if (!urlMatch?.[1]) continue;
+    const urlMatch = seg.match(/<([^>]+)>/);
+    const rawHref = urlMatch?.[1]?.trim() ?? "";
+    if (!urlMatch || !rawHref) continue;
     const paramsPart = seg.slice((urlMatch.index ?? 0) + urlMatch[0].length);
     if (linkSegmentHasRel(paramsPart, "canonical")) {
-      return urlMatch[1].trim();
+      return rawHref;
     }
   }
   return null;
@@ -108,9 +109,9 @@ export function extractHreflangsFromLinkHeader(
   const items: HreflangItem[] = [];
 
   for (const seg of splitRfc8288LinkHeader(linkHeader)) {
-    const urlMatch = seg.match(/<\s*([^>]+)\s*>/);
-    if (!urlMatch?.[1]) continue;
-    const rawHref = urlMatch[1].trim();
+    const urlMatch = seg.match(/<([^>]+)>/);
+    const rawHref = urlMatch?.[1]?.trim() ?? "";
+    if (!urlMatch || !rawHref) continue;
     const paramsPart = seg.slice((urlMatch.index ?? 0) + urlMatch[0].length);
     if (!linkSegmentHasRel(paramsPart, "alternate")) continue;
 

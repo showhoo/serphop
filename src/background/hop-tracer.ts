@@ -125,7 +125,8 @@ function extractImportantHeaders(headers: HttpHeaderEntry[]): Record<string, str
     const lower = h.name.toLowerCase();
     if (!IMPORTANT_HEADER_SET.has(lower)) continue;
     if (map[lower]) {
-      map[lower] = `${map[lower]}, ${h.value}`;
+      const sep = lower === "x-robots-tag" ? "; " : ", ";
+      map[lower] = `${map[lower]}${sep}${h.value}`;
     } else {
       map[lower] = h.value;
     }

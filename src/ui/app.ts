@@ -20,7 +20,10 @@ import {
   exportJsonReport,
   exportMarkdownReport,
 } from "../analyzers/report-exporter.js";
-import { evaluateRobotsForUrl } from "../analyzers/robots-parser.js";
+import {
+  evaluateRobotsForUrl,
+  parsePageAiDirectives,
+} from "../analyzers/robots-parser.js";
 import { auditJsonLdBlocks } from "../analyzers/schema-auditor.js";
 import { computeGeoAuditScore, computeOverallHealthScore } from "../analyzers/scoring.js";
 import {
@@ -440,7 +443,7 @@ function setupExportDialog(): void {
 
     if (!bundle) {
       mountSafeChildren(bodyContainer, el("div", { className: "muted" }, [t(loc, "nonHttpDesc")]));
-      dialog.showModal();
+      if (!dialog.open) dialog.showModal();
       return;
     }
 
@@ -564,7 +567,7 @@ function setupExportDialog(): void {
       ])
     );
 
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
   });
 }
 
@@ -965,7 +968,29 @@ async function runRateLimitedBrokenLinkCheck(): Promise<void> {
   }
 }
 
-async function runFullAudit(options?: {
+export function syncLiveProbedSessionNoindex(
+  session: TabHopSession | null,
+  snapshot: DomSeoSnapshot | null
+): TabHopSession | null {
+  if (!session || !session.isLiveProbed || !snapshot) return session;
+  const htmlHasNoindex = parsePageAiDirectives(
+    snapshot.metaRobots,
+    snapshot.metaGooglebot,
+    ""
+  ).noindex;
+  if (htmlHasNoindex) {
+    session.htmlNoindex = true;
+  } else if (session.htmlNoindex === undefined) {
+    session.htmlNoindex = false;
+  }
+  return session;
+}
+
+export function getAppStateSnapshotForTest(): Readonly<AppState> {
+  return state;
+}
+
+export async function runFullAudit(options?: {
   forceCancelLinks?: boolean;
   preserveActiveLinkScanOnSamePage?: boolean;
 }): Promise<void> {
@@ -977,11 +1002,20 @@ async function runFullAudit(options?: {
   }
 
   const peekGen = currentAuditGen;
-  const tabs = (await api.tabs.query({ active: true, currentWindow: true })) as Array<{
+  let tabs: Array<{
     id?: number;
     windowId?: number;
     url?: string;
   }>;
+  try {
+    tabs = (await api.tabs.query({ active: true, currentWindow: true })) as Array<{
+      id?: number;
+      windowId?: number;
+      url?: string;
+    }>;
+  } catch {
+    return;
+  }
   const activeTab = tabs[0];
   if (!activeTab || typeof activeTab.id !== "number") return;
 
@@ -1039,7 +1073,7 @@ async function runFullAudit(options?: {
 
   if (gen !== currentAuditGen) return;
 
-  state.session = sessionRes.session ?? null;
+  state.session = syncLiveProbedSessionNoindex(sessionRes.session ?? null, snapshot);
   state.snapshot = snapshot;
 
   // Render first frame immediately (< 80ms) before network GEO, Live Header Probe & SSR Diff settle
@@ -1052,6 +1086,9 @@ async function runFullAudit(options?: {
         type: "SERPHOP_PROBE_LIVE_HEADERS",
         url: tabUrl,
         tabId: targetTabId,
+      }).then((res) => {
+        if (gen !== currentAuditGen) return { ok: false, session: null };
+        return res;
       }).catch(() => ({ ok: false, session: null }))
     : Promise.resolve({ ok: false, session: null });
 
@@ -1075,7 +1112,9 @@ async function runFullAudit(options?: {
     liveProbeRes?.ok &&
     liveProbeRes.session
   ) {
-    state.session = liveProbeRes.session;
+    state.session = syncLiveProbedSessionNoindex(liveProbeRes.session, state.snapshot);
+  } else if (state.session?.isLiveProbed) {
+    syncLiveProbedSessionNoindex(state.session, state.snapshot);
   }
 
   if (ssrGen === currentSsrGen) {
@@ -1176,4 +1215,6 @@ async function initApp(): Promise<void> {
   await runFullAudit();
 }
 
-void initApp();
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+  void initApp();
+}

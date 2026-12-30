@@ -9,6 +9,7 @@ import {
   getMergedHreflangs,
   normalizeUrlForCompare,
 } from "../../analyzers/header-conflicts.js";
+import { parsePageAiDirectives } from "../../analyzers/robots-parser.js";
 import { CWV_THRESHOLDS, SERP_LIMITS } from "../../shared/constants.js";
 import { el, mountSafeChildren } from "../../shared/dom-safe.js";
 import { pickText, t } from "../../shared/i18n.js";
@@ -375,11 +376,16 @@ export function renderOverviewTab(
       el("div", { className: "kv-item" }, [
         el("div", { className: "kv-head" }, [
           el("span", {}, [t(loc, "labelRobots")]),
-          el(
-            "span",
-            { className: geo?.robots.pageDirectives.noindex ? "pill pill-crit" : "pill pill-ok" },
-            [geo?.robots.pageDirectives.noindex ? "NOINDEX" : "ALLOW"]
-          ),
+          (() => {
+            const effectiveNoindex =
+              geo?.robots.pageDirectives.noindex ??
+              (parsePageAiDirectives(snapshot.metaRobots, snapshot.metaGooglebot, xRobotsHeader)
+                .noindex ||
+                Boolean(session?.htmlNoindex));
+            return el("span", { className: effectiveNoindex ? "pill pill-crit" : "pill pill-ok" }, [
+              effectiveNoindex ? "NOINDEX" : "ALLOW",
+            ]);
+          })(),
         ]),
         el("div", { className: "kv-val" }, [
           `HTML: ${snapshot.metaRobots || "(default index,follow)"}${snapshot.metaGooglebot ? ` · Googlebot: ${snapshot.metaGooglebot}` : ""} · X-Robots-Tag: ${xRobotsHeader || "(none)"}`,

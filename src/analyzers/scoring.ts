@@ -21,6 +21,7 @@ import {
   getAuthoritativeHttpHop,
   getMergedHreflangs,
 } from "./header-conflicts.js";
+import { parsePageAiDirectives } from "./robots-parser.js";
 
 function scoreToGrade(score: number): "A" | "B" | "C" | "D" | "F" {
   if (score >= 90) return "A";
@@ -213,10 +214,23 @@ export function computeOverallHealthScore(params: {
   }
 
   // 3. Robots / Indexability check
-  if (geo?.robots.pageDirectives.noindex) {
-    indexable = false;
-    reasonEn = `Blocked by noindex (${geo.robots.pageDirectives.rawCombined})`;
-    reasonZh = `被 noindex 指令阻断索引（${geo.robots.pageDirectives.rawCombined}）`;
+  const effectivePageDirectives =
+    geo?.robots.pageDirectives ??
+    parsePageAiDirectives(
+      snapshot?.metaRobots ?? "",
+      snapshot?.metaGooglebot ?? "",
+      finalHop?.importantHeaders["x-robots-tag"] ?? ""
+    );
+  const hasPageNoindex = effectivePageDirectives.noindex || Boolean(session?.htmlNoindex);
+  if (hasPageNoindex) {
+    const activeDirectiveStr = effectivePageDirectives.rawCombined || "noindex";
+    if (!finalHop || (finalHop.kind !== "error" && finalHop.statusCode < 400)) {
+      indexable = false;
+      reasonEn = `Blocked by noindex (${activeDirectiveStr})`;
+      reasonZh = `被 noindex 指令阻断索引（${activeDirectiveStr}）`;
+    } else {
+      indexable = false;
+    }
     score -= 30;
     if (!issues.some((i) => i.id === "x-robots-noindex-conflict")) {
       issues.push({
@@ -225,8 +239,8 @@ export function computeOverallHealthScore(params: {
         category: "indexability",
         titleEn: "Page Blocked by noindex Directive",
         titleZh: "页面包含 noindex 禁止索引指令",
-        detailEn: `Active directive: "${geo.robots.pageDirectives.rawCombined}".`,
-        detailZh: `当前生效指令："${geo.robots.pageDirectives.rawCombined}"。`,
+        detailEn: `Active directive: "${activeDirectiveStr}".`,
+        detailZh: `当前生效指令："${activeDirectiveStr}"。`,
       });
     }
   }

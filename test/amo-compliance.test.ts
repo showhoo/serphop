@@ -39,8 +39,11 @@ function listZipPaths(zipPath: string): string[] {
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
     if (buf.readUInt32LE(i) === 0x06054b50) {
-      eocd = i;
-      break;
+      const commentLen = buf.readUInt16LE(i + 20);
+      if (i + 22 + commentLen === buf.length) {
+        eocd = i;
+        break;
+      }
     }
   }
   assert.ok(eocd >= 0, `Valid EOCD header required in ${zipPath}`);

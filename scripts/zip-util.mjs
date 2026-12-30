@@ -60,6 +60,11 @@ export function collectFilesRecursive(rootDir, filterFn = () => true) {
  * Creates a standard Deflate PKZIP (.zip / .xpi) archive from an array of { relPath, fullPath }.
  */
 export function writeZipArchive(destZipPath, entries) {
+  if (entries.length > 65535) {
+    throw new RangeError(
+      `ZIP archive exceeds standard PKZIP 65535-entry limit (${entries.length} entries): ${destZipPath}`
+    );
+  }
   fs.mkdirSync(path.dirname(destZipPath), { recursive: true });
   fs.rmSync(destZipPath, { force: true });
 
@@ -140,6 +145,19 @@ export function listZipEntries(zipPath) {
   let eocdOffset = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
     if (buf.readUInt32LE(i) === 0x06054b50) {
+      const commentLen = buf.readUInt16LE(i + 20);
+      if (i + 22 + commentLen !== buf.length) {
+        continue;
+      }
+      const totalEntries = buf.readUInt16LE(i + 10);
+      const cdSize = buf.readUInt32LE(i + 12);
+      const cdOffset = buf.readUInt32LE(i + 16);
+      if (cdOffset + cdSize > i) {
+        continue;
+      }
+      if (totalEntries > 0 && (cdOffset + 4 > i || buf.readUInt32LE(cdOffset) !== 0x02014b50)) {
+        continue;
+      }
       eocdOffset = i;
       break;
     }

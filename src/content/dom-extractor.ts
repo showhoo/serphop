@@ -243,7 +243,8 @@ export function detectImageFormat(
 
       const srcsetAttr = (srcEl.getAttribute?.("srcset") ?? "").trim();
       if (srcsetAttr) {
-        const firstCandidate = srcsetAttr.split(",")[0]?.trim().split(/\s+/)[0] ?? "";
+        const firstToken = (srcsetAttr.split(/\s+/)[0] ?? "").replace(/,+$/, "");
+        const firstCandidate = firstToken.split(/,(?=https?:\/\/|\/)/)[0] ?? "";
         if (firstCandidate) {
           const candidateFmt = detectImageUrlFormat(firstCandidate);
           if (!candidateFmt.isLegacy && candidateFmt.format !== "unknown") {

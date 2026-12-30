@@ -3,6 +3,8 @@
  * Uses `requestAnimationFrame` and `document.createElement` + `textContent` (zero `innerHTML`).
  */
 
+const MAX_SELECTOR_DEPTH = 64;
+
 function escapeCssIdent(ident: string): string {
   if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
     return CSS.escape(ident);
@@ -10,13 +12,37 @@ function escapeCssIdent(ident: string): string {
   return ident.replace(/([^a-zA-Z0-9_-])/g, "\\$1");
 }
 
+function isUniqueSelectorMatch(
+  doc: Document | null | undefined,
+  selector: string,
+  expected: Element
+): boolean {
+  if (
+    !doc ||
+    typeof doc.querySelectorAll !== "function" ||
+    typeof doc.querySelector !== "function"
+  ) {
+    return false;
+  }
+  try {
+    return doc.querySelectorAll(selector).length === 1 && doc.querySelector(selector) === expected;
+  } catch {
+    return false;
+  }
+}
+
 export function buildUniqueSelector(target: Element | null | undefined): string {
   if (!target || target.nodeType !== 1) return "";
 
-  if (target.id && target.ownerDocument) {
+  const doc = target.ownerDocument;
+
+  if (target.id && doc) {
     const escapedId = `#${escapeCssIdent(target.id)}`;
     try {
-      if (target.ownerDocument.querySelectorAll(escapedId).length === 1) {
+      if (
+        doc.querySelectorAll(escapedId).length === 1 &&
+        (typeof doc.querySelector !== "function" || doc.querySelector(escapedId) === target)
+      ) {
         return escapedId;
       }
     } catch {
@@ -28,17 +54,20 @@ export function buildUniqueSelector(target: Element | null | undefined): string 
   let cur: Element | null = target;
   let depth = 0;
 
-  while (cur && cur.nodeType === 1 && depth < 6) {
+  while (cur && cur.nodeType === 1 && depth < MAX_SELECTOR_DEPTH) {
     const tag = cur.tagName.toLowerCase();
     if (tag === "html" || tag === "body") {
       segments.unshift(tag);
       break;
     }
 
-    if (cur.id && cur.ownerDocument) {
-      const escapedAncestorId = `#${escapeCssIdent(cur.id)}`;
+    if (cur.id && doc) {
+      const escapedAncestorId: string = `#${escapeCssIdent(cur.id)}`;
       try {
-        if (cur.ownerDocument.querySelectorAll(escapedAncestorId).length === 1) {
+        if (
+          doc.querySelectorAll(escapedAncestorId).length === 1 &&
+          (typeof doc.querySelector !== "function" || doc.querySelector(escapedAncestorId) === cur)
+        ) {
           segments.unshift(escapedAncestorId);
           break;
         }
@@ -47,7 +76,7 @@ export function buildUniqueSelector(target: Element | null | undefined): string 
       }
     }
 
-    let part = tag;
+    let part = escapeCssIdent(tag);
     const parentEl: Element | null = cur.parentElement;
     if (parentEl) {
       const sameTagSiblings = Array.from(parentEl.children).filter(
@@ -59,6 +88,12 @@ export function buildUniqueSelector(target: Element | null | undefined): string 
       }
     }
     segments.unshift(part);
+
+    const candidate = segments.join(" > ");
+    if (isUniqueSelectorMatch(doc, candidate, target)) {
+      return candidate;
+    }
+
     cur = parentEl;
     depth++;
   }
