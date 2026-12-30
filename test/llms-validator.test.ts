@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { validateLlmsDocument } from "../src/analyzers/llms-validator.js";
+import {
+  validateLlmsDocument,
+  validateSitemapDocument,
+} from "../src/analyzers/llms-validator.js";
 
 describe("/llms.txt & /llms-full.txt validator with SPA Soft-404 protection", () => {
   it("validates well-formed llmstxt.org Markdown and extracts H1, summary, sections, and link counts", () => {
@@ -76,5 +79,74 @@ describe("/llms.txt & /llms-full.txt validator with SPA Soft-404 protection", ()
       body: "Just random prose without a leading Markdown H1 title.",
     });
     assert.equal(malformed.status, "INVALID_FORMAT");
+  });
+
+  it("validates XML Sitemaps (<urlset> & <sitemapindex>), tolerates 2MB truncated streams, and rejects SPA HTML Soft-404s", () => {
+    const validUrlset = `<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://isot.si/</loc></url>
+  <url><loc>https://isot.si/serphop/</loc></url>
+</urlset>`;
+
+    const resUrlset = validateSitemapDocument({
+      fetchedUrl: "https://isot.si/sitemap.xml",
+      source: "robots.txt",
+      httpStatus: 200,
+      contentType: "application/xml; charset=utf-8",
+      body: validUrlset,
+    });
+    assert.equal(resUrlset.status, "VALID_URLSET");
+    assert.equal(resUrlset.urlCount, 2);
+
+    const validIndex = `<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap><loc>https://isot.si/sitemap-pages.xml</loc></sitemap>
+  <sitemap><loc>https://isot.si/sitemap-blog.xml</loc></sitemap>
+  <sitemap><loc>https://isot.si/sitemap-docs.xml</loc></sitemap>
+</sitemapindex>`;
+
+    const resIndex = validateSitemapDocument({
+      fetchedUrl: "https://isot.si/sitemap_index.xml",
+      source: "robots.txt",
+      httpStatus: 200,
+      contentType: "text/xml",
+      body: validIndex,
+    });
+    assert.equal(resIndex.status, "VALID_INDEX");
+    assert.equal(resIndex.childSitemapCount, 3);
+
+    // Truncated >2MB stream sample (missing closing </urlset> because stream stopped at 2MB cap)
+    const truncatedLargeXml = `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://isot.si/1</loc></url><url><loc>https://isot.si/2</loc>`;
+    const resTruncated = validateSitemapDocument({
+      fetchedUrl: "https://isot.si/large-sitemap.xml",
+      source: "default",
+      httpStatus: 200,
+      contentType: "application/xml",
+      body: truncatedLargeXml,
+      truncatedBytes: true,
+    });
+    assert.equal(resTruncated.status, "VALID_URLSET");
+    assert.equal(resTruncated.urlCount, 2);
+
+    // Rejects SPA HTML soft-404 on /sitemap.xml
+    const soft404Sitemap = validateSitemapDocument({
+      fetchedUrl: "https://spa.example.com/sitemap.xml",
+      source: "default",
+      httpStatus: 200,
+      contentType: "text/html; charset=utf-8",
+      body: "<!DOCTYPE html><html><body><div id='app'>404 Page Not Found</div></body></html>",
+    });
+    assert.equal(soft404Sitemap.status, "INVALID_SOFT_404");
+
+    // Rejects broken/unclosed non-truncated XML
+    const brokenXml = validateSitemapDocument({
+      fetchedUrl: "https://example.com/sitemap.xml",
+      source: "default",
+      httpStatus: 200,
+      contentType: "application/xml",
+      body: "<urlset><url><loc>https://example.com/</loc></url>",
+    });
+    assert.equal(brokenXml.status, "INVALID_XML");
   });
 });

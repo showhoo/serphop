@@ -154,13 +154,40 @@ export function renderRedirectsTab(
         }),
       ]),
       sortedHeaders.length > 0
-        ? el("details", { className: "compact-details" }, [
-            el("summary", {}, [`${t(loc, "expandHeaders")} (${sortedHeaders.length})`]),
-            el("table", { className: "data-table" }, [
-              el(
-                "tbody",
-                {},
-                sortedHeaders.map((hdr) => {
+        ? (() => {
+            const headersTbody = el("tbody");
+            const countBadge = el("span", { className: "pill pill-neutral" }, [
+              `${sortedHeaders.length}`,
+            ]);
+
+            const updateHeaderRows = (rawQuery: string) => {
+              const q = rawQuery.trim().toLowerCase();
+              const matched = q
+                ? sortedHeaders.filter(
+                    (hdr) =>
+                      hdr.name.toLowerCase().includes(q) || hdr.value.toLowerCase().includes(q)
+                  )
+                : sortedHeaders;
+
+              countBadge.textContent = q
+                ? `${matched.length}/${sortedHeaders.length}`
+                : `${sortedHeaders.length}`;
+
+              if (matched.length === 0) {
+                mountSafeChildren(
+                  headersTbody,
+                  el("tr", {}, [
+                    el("td", { className: "muted", attrs: { colspan: 2 } }, [
+                      t(loc, "noMatchingHeaders"),
+                    ]),
+                  ])
+                );
+                return;
+              }
+
+              mountSafeChildren(
+                headersTbody,
+                ...matched.map((hdr) => {
                   const isKey = SEO_HEADER_SET.has(hdr.name.toLowerCase());
                   return el("tr", {}, [
                     el("td", { className: "mono" }, [
@@ -169,9 +196,31 @@ export function renderRedirectsTab(
                     el("td", { className: "mono" }, [hdr.value]),
                   ]);
                 })
-              ),
-            ]),
-          ])
+              );
+            };
+
+            updateHeaderRows("");
+
+            return el("details", { className: "compact-details" }, [
+              el("summary", {}, [`${t(loc, "expandHeaders")} (${sortedHeaders.length})`]),
+              el("div", { className: "kv-list", style: { width: "100%" } }, [
+                el("div", { className: "toolbar-row" }, [
+                  el("input", {
+                    type: "search",
+                    className: "filter-input",
+                    placeholder: t(loc, "filterHeadersPlaceholder"),
+                    attrs: { "aria-label": t(loc, "filterHeadersPlaceholder") },
+                    onInput: (ev) => {
+                      const val = (ev.currentTarget as HTMLInputElement | null)?.value ?? "";
+                      updateHeaderRows(val);
+                    },
+                  }),
+                  countBadge,
+                ]),
+                el("table", { className: "data-table" }, [headersTbody]),
+              ]),
+            ]);
+          })()
         : null,
     ]);
   });

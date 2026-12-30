@@ -166,19 +166,81 @@ export function evaluateAgentOnPath(
   };
 }
 
+const VALUED_ROBOTS_DIRECTIVES = new Set([
+  "max-snippet",
+  "max-image-preview",
+  "max-video-preview",
+  "unavailable_after",
+]);
+
+const WEB_SEARCH_USER_AGENTS = new Set([
+  "*",
+  "googlebot",
+  "bingbot",
+  "oai-searchbot",
+  "perplexitybot",
+  "claude-searchbot",
+]);
+
+/**
+ * Filters out X-Robots-Tag directives scoped strictly to non-web-search bots
+ * (e.g. `ia_archiver: noindex`, `adsbot-google: noindex`, `googlebot-news: noindex`)
+ * while preserving unscoped directives, valued directives (`max-snippet:0`), and `googlebot: noindex`.
+ */
+export function extractApplicableXRobotsDirectives(xRobotsTag = ""): string {
+  const trimmed = xRobotsTag.trim();
+  if (!trimmed) return "";
+
+  const segments = trimmed.split(",");
+  const kept: string[] = [];
+  let activeBotScope: string | null = null;
+
+  for (const rawSeg of segments) {
+    const seg = rawSeg.trim();
+    if (!seg) continue;
+
+    const colonMatch = seg.match(/^([a-z0-9_*-]+)\s*:\s*(.+)$/i);
+    if (colonMatch) {
+      const prefix = colonMatch[1]!.toLowerCase();
+      const rest = colonMatch[2]!.trim();
+      if (VALUED_ROBOTS_DIRECTIVES.has(prefix)) {
+        if (activeBotScope === null || WEB_SEARCH_USER_AGENTS.has(activeBotScope)) {
+          kept.push(seg);
+        }
+      } else {
+        activeBotScope = prefix;
+        if (WEB_SEARCH_USER_AGENTS.has(prefix) && rest) {
+          kept.push(rest);
+        }
+      }
+    } else {
+      if (activeBotScope === null || WEB_SEARCH_USER_AGENTS.has(activeBotScope)) {
+        kept.push(seg);
+      }
+    }
+  }
+
+  return kept.join(", ");
+}
+
 export function parsePageAiDirectives(
   metaRobots = "",
   metaGooglebot = "",
   xRobotsTag = ""
 ): PageAiDirectives {
-  const combined = [metaRobots, metaGooglebot, xRobotsTag]
+  const applicableXRobots = extractApplicableXRobotsDirectives(xRobotsTag);
+  const combined = [metaRobots, metaGooglebot, applicableXRobots]
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join(", ");
+  const rawCombined = [metaRobots, metaGooglebot, xRobotsTag]
     .map((s) => s.trim())
     .filter(Boolean)
     .join(", ");
   const lower = combined.toLowerCase();
 
   const hasToken = (token: string): boolean => {
-    const re = new RegExp(`(?:^|[\\s,;:])${token}(?:$|[\\s,;])`, "i");
+    const re = new RegExp(`(?:^|[\\s,;])${token}(?:$|[\\s,;])`, "i");
     return re.test(lower);
   };
 
@@ -191,7 +253,7 @@ export function parsePageAiDirectives(
     noimageai: hasToken("noimageai"),
     nosnippet: hasToken("nosnippet"),
     maxSnippetZero,
-    rawCombined: combined,
+    rawCombined: rawCombined || combined,
   };
 }
 

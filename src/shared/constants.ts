@@ -11,6 +11,7 @@ export const JS_REDIRECT_MAX_DWELL_MS = 5000;
 export const CLIENT_SIGNAL_STITCH_WINDOW_MS = 6500;
 export const BROKEN_LINK_CONCURRENCY = 5;
 export const BROKEN_LINK_INTERVAL_MS = 200; // 5 req/s rate limit
+export const MAX_FETCH_BODY_BYTES = 2 * 1024 * 1024; // 2 MB streaming memory cap
 
 export const BADGE_COLORS = {
   OK: "#16A34A", // Emerald Green (Direct 200)

@@ -8,7 +8,12 @@ import {
   escapeCsvCell,
   escapeMarkdownCell,
 } from "../src/analyzers/report-exporter.js";
-import { el, sanitizeImageSrc, sanitizeLinkHref } from "../src/shared/dom-safe.js";
+import {
+  createSocialFallbackSvgDataUri,
+  el,
+  sanitizeImageSrc,
+  sanitizeLinkHref,
+} from "../src/shared/dom-safe.js";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 // Works whether executed from `dist-tests/test/amo-compliance.test.js` or `test/amo-compliance.test.ts`
@@ -164,6 +169,16 @@ describe("Mozilla AMO 2026 & Chrome MV3 Strict Static Compliance & XSS Hardening
 
     assert.equal(sanitizeImageSrc("javascript:alert(1)"), null);
     assert.equal(sanitizeImageSrc("data:image/png;base64,AAAA"), null);
+    assert.equal(
+      sanitizeImageSrc("data:image/svg+xml;utf8,<svg onload=alert(1)></svg>"),
+      null,
+      "Untrusted webpage SVG data URIs must be strictly rejected by sanitizeImageSrc"
+    );
+    assert.equal(
+      sanitizeImageSrc("data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+"),
+      null
+    );
+    assert.ok(createSocialFallbackSvgDataUri("No Image").startsWith("data:image/svg+xml;utf8,"));
     assert.equal(
       sanitizeImageSrc("/og-banner.png", "https://example.com/blog"),
       "https://example.com/og-banner.png"

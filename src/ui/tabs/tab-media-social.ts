@@ -27,10 +27,14 @@ function buildSocialPreviewCard(params: {
 
   const imgEl = el("img", {
     className: "social-img",
-    src: params.imageUrl ?? fallbackUri,
+    src: params.imageUrl ?? undefined,
     alt: params.title || "Social preview",
     referrerPolicy: "no-referrer",
   });
+  if (!params.imageUrl) {
+    // Assign internal trusted SVG data URI directly without loosening sanitizeImageSrc for untrusted webpages
+    imgEl.src = fallbackUri;
+  }
   imgEl.addEventListener("error", () => {
     if (imgEl.src !== fallbackUri) {
       imgEl.src = fallbackUri;
@@ -66,7 +70,7 @@ export function renderMediaSocialTab(
     mountSafeChildren(
       container,
       el("div", { className: "panel-inner" }, [
-        el("div", { className: "card muted" }, ["No media snapshot available."]),
+        el("div", { className: "card muted" }, [t(loc, "noMediaSnapshot")]),
       ])
     );
     return;
@@ -123,15 +127,17 @@ export function renderMediaSocialTab(
     ]),
     el("div", { className: "filter-group" }, [
       el("span", { className: ic.missingAlt > 0 ? "pill pill-crit" : "pill pill-ok" }, [
-        `Missing alt: ${ic.missingAlt}`,
+        `${t(loc, "mediaMissingAlt")}: ${ic.missingAlt}`,
       ]),
       el("span", { className: ic.lazyAboveFold > 0 ? "pill pill-warn" : "pill pill-ok" }, [
-        `Above-fold lazy: ${ic.lazyAboveFold}`,
+        `${t(loc, "mediaAboveFoldLazy")}: ${ic.lazyAboveFold}`,
       ]),
       el("span", { className: ic.oversized > 0 ? "pill pill-warn" : "pill pill-neutral" }, [
-        `Oversized: ${ic.oversized}`,
+        `${t(loc, "mediaOversized")}: ${ic.oversized}`,
       ]),
-      el("span", { className: "pill pill-neutral" }, [`Decorative alt="": ${ic.decorative}`]),
+      el("span", { className: "pill pill-neutral" }, [
+        `${t(loc, "mediaDecorative")}: ${ic.decorative}`,
+      ]),
     ]),
     el(
       "div",

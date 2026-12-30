@@ -738,6 +738,16 @@ export class HopTracer {
         return prev;
       }
 
+      // Evict oldest spa_pushstate hop if session is at MAX_HOPS_PER_TAB so normal SPA browsing
+      // never triggers a false-positive "Redirect Loop (> 20 Hops)" truncation alert
+      if (prev.hops.length >= MAX_HOPS_PER_TAB) {
+        const oldestSpaIdx = prev.hops.findIndex((h) => h.kind === "spa_pushstate");
+        if (oldestSpaIdx >= 0) {
+          prev.hops.splice(oldestSpaIdx, 1);
+          reindexHops(prev.hops);
+        }
+      }
+
       const spaHop: RedirectHop = {
         index: prev.hops.length,
         requestId: `spa-${Math.round(now)}`,
@@ -766,14 +776,22 @@ export class HopTracer {
     return updated;
   }
 
-  public async handleHtmlIndexability(tabId: number, htmlNoindex: boolean): Promise<TabHopSession | null> {
+  public async handleHtmlIndexability(
+    tabId: number,
+    htmlNoindex: boolean,
+    forceNotify = false
+  ): Promise<TabHopSession | null> {
     if (tabId < 0) return null;
+    let changed = false;
     const updated = await this.store.enqueueTabMutation(tabId, (prev) => {
       if (!prev) return prev;
+      changed = Boolean(prev.htmlNoindex) !== htmlNoindex;
       prev.htmlNoindex = htmlNoindex;
       return prev;
     });
-    await this.notify(tabId, updated);
+    if (changed || forceNotify) {
+      await this.notify(tabId, updated);
+    }
     return updated;
   }
 }

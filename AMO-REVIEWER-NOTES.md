@@ -51,7 +51,7 @@ Because SerpHop inspects untrusted third-party webpages (whose `<title>`, `<meta
 - SerpHop operates **100% locally** inside the user's browser.
 - No analytics, crash reporting, telemetry, user accounts, or remote API calls exist anywhere in the extension.
 - Network requests initiated by the extension are strictly limited to the **currently inspected website's own origin** when the user opens the inspector:
-  - `${origin}/robots.txt`, `${origin}/llms.txt`, and `${origin}/llms-full.txt` (to compute GEO crawler readiness)
+  - `${origin}/robots.txt`, `${origin}/llms.txt`, `${origin}/llms-full.txt`, and the site's primary XML Sitemap (first `Sitemap:` URL in `/robots.txt` or `${origin}/sitemap.xml`, capped via a 2 MB streaming reader to bound memory)
   - The current page URL itself (to compare raw SSR HTML against the live hydrated DOM)
-  - Outbound links on the current page **only** when the user explicitly clicks **"Check Broken Links (5 req/s)"**.
+  - Outbound links on the current page **only** when the user explicitly clicks **"Check Broken Links (5 req/s)"** (with an instant **Stop** cancellation button).
 - Redirect chains are stored ephemerally in `browser.storage.session` (cleared automatically on tab close via `tabs.onRemoved` and upon browser exit). Only the UI language preference (`en` / `zh-CN`) is stored in `browser.storage.local`.

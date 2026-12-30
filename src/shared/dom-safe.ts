@@ -67,15 +67,13 @@ export function sanitizeLinkHref(rawUrl: string | null | undefined): string | nu
 }
 
 /**
- * Validates image preview URLs (e.g. og:image / twitter:image) so javascript: or non-http schemes are rejected.
+ * Validates untrusted image preview URLs (e.g. og:image / twitter:image) strictly to http: and https: schemes.
+ * External data:, javascript:, blob:, and file: URIs are rejected.
  */
 export function sanitizeImageSrc(rawUrl: string | null | undefined, baseUrl?: string): string | null {
   if (!rawUrl) return null;
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
-  if (trimmed.startsWith("data:image/svg+xml;")) {
-    return trimmed;
-  }
   try {
     const parsed = baseUrl ? new URL(trimmed, baseUrl) : new URL(trimmed);
     if (parsed.protocol === "http:" || parsed.protocol === "https:") {

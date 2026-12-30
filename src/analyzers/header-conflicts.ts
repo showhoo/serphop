@@ -1,37 +1,256 @@
 /**
- * HTTP Response Headers vs HTML Meta / Canonical Cross-Auditor.
- * Detects X-Robots-Tag conflicts, RFC 8288 HTTP Link canonical mismatches,
+ * HTTP Response Headers vs HTML Meta / Canonical / Hreflang Cross-Auditor.
+ * Detects X-Robots-Tag conflicts, RFC 8288 HTTP Link canonical & hreflang entries,
  * missing HSTS on HTTPS, Cache-Control: no-store TTFB penalties, and redirect chain hazards.
  */
-import type { DomSeoSnapshot, HeaderConflictIssue, RedirectHop, TabHopSession } from "../shared/types.js";
+import type {
+  DomSeoSnapshot,
+  HeaderConflictIssue,
+  HreflangItem,
+  RedirectHop,
+  TabHopSession,
+} from "../shared/types.js";
+import { extractApplicableXRobotsDirectives } from "./robots-parser.js";
+
+const HREFLANG_ISO_RE = /^[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?$/i;
+
+export function isValidHreflangCode(rawCode: string): boolean {
+  const code = rawCode.trim();
+  if (!code) return false;
+  if (code.toLowerCase() === "x-default") return true;
+  return HREFLANG_ISO_RE.test(code);
+}
+
+/**
+ * Returns the authoritative underlying HTTP document response hop (`kind === "final" || kind === "error"`),
+ * so subsequent SPA `history.pushState` hops (`statusCode: 0`, `importantHeaders: {}`) never shadow
+ * the document's HTTP status code, `X-Robots-Tag`, or RFC 8288 `Link` headers.
+ */
+export function getAuthoritativeHttpHop(
+  session: TabHopSession | null | undefined
+): RedirectHop | null {
+  if (!session || session.hops.length === 0) return null;
+  for (let i = session.hops.length - 1; i >= 0; i--) {
+    const hop = session.hops[i]!;
+    if (hop.kind === "final" || hop.kind === "error") {
+      return hop;
+    }
+  }
+  return session.hops[session.hops.length - 1] ?? null;
+}
+
+/**
+ * Splits an RFC 8288 `Link` header into individual link-value segments without breaking on commas
+ * inside `<URI-Reference>` or quoted parameter strings.
+ */
+export function splitRfc8288LinkHeader(linkHeader: string): string[] {
+  const segments: string[] = [];
+  let inAngles = false;
+  let inQuotes = false;
+  let escaped = false;
+  let start = 0;
+
+  for (let i = 0; i < linkHeader.length; i++) {
+    const ch = linkHeader[i]!;
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (inQuotes && ch === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (!inAngles && ch === '"') {
+      inQuotes = !inQuotes;
+      continue;
+    }
+    if (!inQuotes) {
+      if (ch === "<") inAngles = true;
+      else if (ch === ">") inAngles = false;
+      else if (ch === "," && !inAngles) {
+        const seg = linkHeader.slice(start, i).trim();
+        if (seg) segments.push(seg);
+        start = i + 1;
+      }
+    }
+  }
+
+  const tail = linkHeader.slice(start).trim();
+  if (tail) segments.push(tail);
+  return segments;
+}
+
+function linkSegmentHasRel(segmentAfterUri: string, targetRel: string): boolean {
+  const relMatch = segmentAfterUri.match(/;\s*rel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s;,]+))/i);
+  if (!relMatch) return false;
+  const rawRel = (relMatch[1] ?? relMatch[2] ?? relMatch[3] ?? "").trim().toLowerCase();
+  return rawRel.split(/\s+/).includes(targetRel.toLowerCase());
+}
 
 export function extractCanonicalFromLinkHeader(linkHeader: string | undefined): string | null {
   if (!linkHeader) return null;
-  // RFC 8288 Link: <https://example.com/page>; rel="canonical"
-  const segments = linkHeader.split(/,(?=\s*<)/);
-  for (const seg of segments) {
+  for (const seg of splitRfc8288LinkHeader(linkHeader)) {
     const urlMatch = seg.match(/<\s*([^>]+)\s*>/);
     if (!urlMatch?.[1]) continue;
-    if (/;\s*rel\s*=\s*"?(?:[^";]*\s)?canonical(?:\s[^";]*)?"?(?:;|$)/i.test(seg)) {
+    const paramsPart = seg.slice((urlMatch.index ?? 0) + urlMatch[0].length);
+    if (linkSegmentHasRel(paramsPart, "canonical")) {
       return urlMatch[1].trim();
     }
   }
   return null;
 }
 
-function normalizeUrlForCompare(rawUrl: string, baseUrl?: string): string {
+export function extractHreflangsFromLinkHeader(
+  linkHeader: string | undefined,
+  baseUrl?: string
+): HreflangItem[] {
+  if (!linkHeader) return [];
+  const items: HreflangItem[] = [];
+
+  for (const seg of splitRfc8288LinkHeader(linkHeader)) {
+    const urlMatch = seg.match(/<\s*([^>]+)\s*>/);
+    if (!urlMatch?.[1]) continue;
+    const rawHref = urlMatch[1].trim();
+    const paramsPart = seg.slice((urlMatch.index ?? 0) + urlMatch[0].length);
+    if (!linkSegmentHasRel(paramsPart, "alternate")) continue;
+
+    let resolvedHref = rawHref;
+    if (rawHref && baseUrl) {
+      try {
+        resolvedHref = new URL(rawHref, baseUrl).href;
+      } catch {
+        resolvedHref = rawHref;
+      }
+    }
+
+    const hlRegex = /;\s*hreflang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s;,]+))/gi;
+    let m: RegExpExecArray | null;
+    while ((m = hlRegex.exec(paramsPart)) !== null) {
+      const code = (m[1] ?? m[2] ?? m[3] ?? "").trim();
+      if (!code) continue;
+      items.push({
+        hreflang: code,
+        href: resolvedHref,
+        validCode: isValidHreflangCode(code),
+        isXDefault: code.toLowerCase() === "x-default",
+        source: "http",
+      });
+    }
+  }
+
+  return items;
+}
+
+export function normalizeUrlForCompare(rawUrl: string, baseUrl?: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return "";
   try {
-    const u = baseUrl ? new URL(rawUrl, baseUrl) : new URL(rawUrl);
+    const u = baseUrl ? new URL(trimmed, baseUrl) : new URL(trimmed);
     u.hash = "";
     return u.href;
   } catch {
-    return rawUrl.trim();
+    return trimmed.split("#")[0] ?? trimmed;
   }
+}
+
+export function getMergedHreflangs(
+  session: TabHopSession | null,
+  snapshot: DomSeoSnapshot | null
+): HreflangItem[] {
+  const htmlItems = snapshot?.hreflangs ?? [];
+  const httpHop = getAuthoritativeHttpHop(session);
+  const linkHeader = httpHop?.importantHeaders["link"];
+  const baseUrl = snapshot?.url || httpHop?.url;
+  const httpItems = extractHreflangsFromLinkHeader(linkHeader, baseUrl);
+  if (httpItems.length === 0) return htmlItems;
+
+  const merged = [...htmlItems];
+  for (const item of httpItems) {
+    const duplicateSameSource = merged.some(
+      (existing) =>
+        existing.source === item.source &&
+        existing.hreflang.toLowerCase() === item.hreflang.toLowerCase() &&
+        normalizeUrlForCompare(existing.href, baseUrl) === normalizeUrlForCompare(item.href, baseUrl)
+    );
+    if (!duplicateSameSource) {
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+export interface HreflangClusterAudit {
+  total: number;
+  hasXDefault: boolean;
+  hasSelfReference: boolean;
+  expectedSelfUrl: string;
+  conflictingCodes: Array<{ code: string; urls: string[] }>;
+  invalidCodes: string[];
+  selfReferencedIndices: Set<number>;
+  conflictingCodeSet: Set<string>;
+}
+
+export function auditHreflangCluster(params: {
+  hreflangs: HreflangItem[];
+  pageUrl: string;
+  canonicalUrl?: string | null;
+}): HreflangClusterAudit {
+  const { hreflangs, pageUrl, canonicalUrl } = params;
+  const normPage = normalizeUrlForCompare(pageUrl);
+  const normCanon = canonicalUrl ? normalizeUrlForCompare(canonicalUrl, pageUrl) : "";
+  const expectedSelfUrl = normCanon || normPage;
+
+  const selfReferencedIndices = new Set<number>();
+  const urlsByCode = new Map<string, Set<string>>();
+  const invalidCodes: string[] = [];
+  let hasXDefault = false;
+
+  hreflangs.forEach((item, idx) => {
+    if (item.isXDefault) hasXDefault = true;
+    if (!item.validCode) {
+      invalidCodes.push(item.hreflang || "(empty)");
+    }
+
+    const normTarget = normalizeUrlForCompare(item.href, pageUrl);
+    if (
+      normTarget &&
+      (normTarget === normPage || (Boolean(normCanon) && normTarget === normCanon))
+    ) {
+      selfReferencedIndices.add(idx);
+    }
+
+    const codeKey = item.hreflang.trim().toLowerCase();
+    if (codeKey && normTarget) {
+      const set = urlsByCode.get(codeKey) ?? new Set<string>();
+      set.add(normTarget);
+      urlsByCode.set(codeKey, set);
+    }
+  });
+
+  const conflictingCodes: Array<{ code: string; urls: string[] }> = [];
+  const conflictingCodeSet = new Set<string>();
+  for (const [code, urlSet] of urlsByCode.entries()) {
+    if (urlSet.size > 1) {
+      conflictingCodes.push({ code, urls: Array.from(urlSet) });
+      conflictingCodeSet.add(code);
+    }
+  }
+
+  return {
+    total: hreflangs.length,
+    hasXDefault,
+    hasSelfReference: hreflangs.length === 0 || selfReferencedIndices.size > 0,
+    expectedSelfUrl,
+    conflictingCodes,
+    invalidCodes,
+    selfReferencedIndices,
+    conflictingCodeSet,
+  };
 }
 
 function hasDirective(raw: string | undefined, directive: string): boolean {
   if (!raw) return false;
-  const re = new RegExp(`(?:^|[\\s,;:])${directive}(?:$|[\\s,;])`, "i");
+  const re = new RegExp(`(?:^|[\\s,;])${directive}(?:$|[\\s,;])`, "i");
   return re.test(raw);
 }
 
@@ -54,7 +273,6 @@ export function detectHeaderConflicts(
   }
 
   const redirectHops: RedirectHop[] = [];
-  let finalHop: RedirectHop | null = null;
   for (const hop of session.hops) {
     if (
       hop.kind === "server_redirect" ||
@@ -64,13 +282,8 @@ export function detectHeaderConflicts(
     ) {
       redirectHops.push(hop);
     }
-    if (hop.kind === "final" || hop.kind === "error") {
-      finalHop = hop;
-    }
   }
-  if (!finalHop) {
-    finalHop = session.hops[session.hops.length - 1] ?? null;
-  }
+  const finalHop = getAuthoritativeHttpHop(session);
 
   // Check intermediate redirect hops for X-Robots-Tag or temporary/client redirects
   const realRedirects = redirectHops.filter((h) => !h.isHstsUpgrade);
@@ -113,9 +326,11 @@ export function detectHeaderConflicts(
 
   if (!finalHop) return issues;
 
-  const xRobots = finalHop.importantHeaders["x-robots-tag"] ?? "";
-  const headerNoindex = hasDirective(xRobots, "noindex") || hasDirective(xRobots, "none");
-  const headerIndex = hasDirective(xRobots, "index");
+  const xRobotsRaw = finalHop.importantHeaders["x-robots-tag"] ?? "";
+  const applicableXRobots = extractApplicableXRobotsDirectives(xRobotsRaw);
+  const headerNoindex =
+    hasDirective(applicableXRobots, "noindex") || hasDirective(applicableXRobots, "none");
+  const headerIndex = hasDirective(applicableXRobots, "index");
 
   if (snapshot) {
     const htmlRobotsCombined = [snapshot.metaRobots, snapshot.metaGooglebot].filter(Boolean).join(", ");
@@ -127,9 +342,9 @@ export function detectHeaderConflicts(
         severity: "critical",
         titleEn: "HTTP X-Robots-Tag: noindex Blocks Indexing Despite HTML",
         titleZh: "严重冲突：HTTP X-Robots-Tag: noindex 阻断页面索引",
-        detailEn: `HTTP header sends "${xRobots}" while HTML meta robots is "${htmlRobotsCombined || "(implicit index)"}". The most restrictive rule wins — this page CANNOT be indexed!`,
-        detailZh: `HTTP 响应头返回 "${xRobots}"，而 HTML Meta 为 "${htmlRobotsCombined || "默认允许索引"}"。搜索引擎按最严规则执行，页面将被彻底禁止索引！`,
-        headerValue: xRobots,
+        detailEn: `HTTP header sends "${xRobotsRaw}" while HTML meta robots is "${htmlRobotsCombined || "(implicit index)"}". The most restrictive rule wins — this page CANNOT be indexed!`,
+        detailZh: `HTTP 响应头返回 "${xRobotsRaw}"，而 HTML Meta 为 "${htmlRobotsCombined || "默认允许索引"}"。搜索引擎按最严规则执行，页面将被彻底禁止索引！`,
+        headerValue: xRobotsRaw,
         htmlValue: htmlRobotsCombined || "index (default)",
       });
     } else if (htmlNoindex && headerIndex) {
@@ -138,9 +353,9 @@ export function detectHeaderConflicts(
         severity: "warning",
         titleEn: "Conflicting Robots Directives (HTML noindex vs HTTP index)",
         titleZh: "索引指令冲突（HTML noindex vs HTTP X-Robots-Tag index）",
-        detailEn: `HTML meta declares "${htmlRobotsCombined}" while HTTP X-Robots-Tag declares "${xRobots}". Crawlers obey the restrictive noindex.`,
-        detailZh: `HTML 声明了 "${htmlRobotsCombined}" 而响应头声明 "${xRobots}"，搜索引擎仍会按 noindex 拒绝收录。`,
-        headerValue: xRobots,
+        detailEn: `HTML meta declares "${htmlRobotsCombined}" while HTTP X-Robots-Tag declares "${xRobotsRaw}". Crawlers obey the restrictive noindex.`,
+        detailZh: `HTML 声明了 "${htmlRobotsCombined}" 而响应头声明 "${xRobotsRaw}"，搜索引擎仍会按 noindex 拒绝收录。`,
+        headerValue: xRobotsRaw,
         htmlValue: htmlRobotsCombined,
       });
     }

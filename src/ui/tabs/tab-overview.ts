@@ -2,7 +2,13 @@
  * Tab 1 — Overview: SEO Health Score (0-100), Priority Critical/Warning Issue Cards,
  * Title & Description Pixel/Char Meters, Canonical & Indexability Verdict, Live CWV, and Hreflang Table.
  */
-import { extractCanonicalFromLinkHeader } from "../../analyzers/header-conflicts.js";
+import {
+  auditHreflangCluster,
+  extractCanonicalFromLinkHeader,
+  getAuthoritativeHttpHop,
+  getMergedHreflangs,
+  normalizeUrlForCompare,
+} from "../../analyzers/header-conflicts.js";
 import { CWV_THRESHOLDS, SERP_LIMITS } from "../../shared/constants.js";
 import { el, mountSafeChildren } from "../../shared/dom-safe.js";
 import { pickText, t } from "../../shared/i18n.js";
@@ -126,7 +132,7 @@ export function renderOverviewTab(
   }
 
   // 3. Core Meta & Canonical / Robots Card
-  const finalHop = session?.hops[session.hops.length - 1];
+  const finalHop = getAuthoritativeHttpHop(session);
   const xRobotsHeader = finalHop?.importantHeaders["x-robots-tag"] ?? "";
   const headerCanon = extractCanonicalFromLinkHeader(finalHop?.importantHeaders["link"]);
 
@@ -139,14 +145,38 @@ export function renderOverviewTab(
       ? "pill pill-warn"
       : "pill pill-ok";
 
+  const normPageUrl = normalizeUrlForCompare(snapshot.url);
+  const normHtmlCanon = snapshot.canonical
+    ? normalizeUrlForCompare(snapshot.canonical, snapshot.url)
+    : "";
+
+  function makeMetaCopyBtn(value: string, fieldLabel: string): HTMLElement | null {
+    if (!value) return null;
+    const copyLabel = t(loc, "copyBtn");
+    return el(
+      "button",
+      {
+        type: "button",
+        className: "btn btn-xs",
+        title: `${copyLabel} ${fieldLabel}`,
+        attrs: { "aria-label": `${copyLabel} ${fieldLabel}` },
+        onClick: () => void ctx.copyText(value, fieldLabel),
+      },
+      [copyLabel]
+    );
+  }
+
   const coreMetaCard = el("div", { className: "card" }, [
     el("h2", { className: "section-title" }, [t(loc, "onPageCore")]),
     el("div", { className: "kv-list" }, [
       el("div", { className: "kv-item" }, [
         el("div", { className: "kv-head" }, [
           el("span", {}, [t(loc, "labelTitle")]),
-          el("span", { className: titleBadgeTone }, [
-            `${snapshot.titleLength} ${t(loc, "chars")} · ${snapshot.titlePixelWidth}/${SERP_LIMITS.titleMaxDesktopPx}${t(loc, "pxEst")}`,
+          el("div", { className: "filter-group" }, [
+            makeMetaCopyBtn(snapshot.title, t(loc, "labelTitle")),
+            el("span", { className: titleBadgeTone }, [
+              `${snapshot.titleLength} ${t(loc, "chars")} · ${snapshot.titlePixelWidth}/${SERP_LIMITS.titleMaxDesktopPx}${t(loc, "pxEst")}`,
+            ]),
           ]),
         ]),
         el("div", { className: "kv-val" }, [snapshot.title || "(missing)"]),
@@ -156,8 +186,11 @@ export function renderOverviewTab(
       el("div", { className: "kv-item" }, [
         el("div", { className: "kv-head" }, [
           el("span", {}, [t(loc, "labelDesc")]),
-          el("span", { className: descBadgeTone }, [
-            `${snapshot.metaDescriptionLength} ${t(loc, "chars")} · ${snapshot.metaDescriptionPixelWidth}/${SERP_LIMITS.descMaxDesktopPx}${t(loc, "pxEst")}`,
+          el("div", { className: "filter-group" }, [
+            makeMetaCopyBtn(snapshot.metaDescription, t(loc, "labelDesc")),
+            el("span", { className: descBadgeTone }, [
+              `${snapshot.metaDescriptionLength} ${t(loc, "chars")} · ${snapshot.metaDescriptionPixelWidth}/${SERP_LIMITS.descMaxDesktopPx}${t(loc, "pxEst")}`,
+            ]),
           ]),
         ]),
         el("div", { className: "kv-val" }, [snapshot.metaDescription || "(missing)"]),
@@ -171,26 +204,29 @@ export function renderOverviewTab(
       el("div", { className: "kv-item" }, [
         el("div", { className: "kv-head" }, [
           el("span", {}, [t(loc, "labelCanonical")]),
-          el(
-            "span",
-            {
-              className:
-                snapshot.canonicalCount === 1
-                  ? snapshot.canonical === snapshot.url
-                    ? "pill pill-ok"
-                    : "pill pill-accent"
-                  : "pill pill-warn",
-            },
-            [
-              snapshot.canonicalCount === 0
-                ? "MISSING"
-                : snapshot.canonicalCount > 1
-                  ? `MULTI (${snapshot.canonicalCount})`
-                  : snapshot.canonical === snapshot.url
-                    ? "SELF"
-                    : "EXTERNAL/ALT",
-            ]
-          ),
+          el("div", { className: "filter-group" }, [
+            makeMetaCopyBtn(snapshot.canonical || headerCanon || "", t(loc, "labelCanonical")),
+            el(
+              "span",
+              {
+                className:
+                  snapshot.canonicalCount === 1
+                    ? normHtmlCanon === normPageUrl
+                      ? "pill pill-ok"
+                      : "pill pill-accent"
+                    : "pill pill-warn",
+              },
+              [
+                snapshot.canonicalCount === 0
+                  ? "MISSING"
+                  : snapshot.canonicalCount > 1
+                    ? `MULTI (${snapshot.canonicalCount})`
+                    : normHtmlCanon === normPageUrl
+                      ? "SELF"
+                      : "EXTERNAL/ALT",
+              ]
+            ),
+          ]),
         ]),
         el("div", { className: "kv-val" }, [snapshot.canonical || "(none)"]),
         headerCanon
@@ -211,6 +247,52 @@ export function renderOverviewTab(
           `HTML: ${snapshot.metaRobots || "(default index,follow)"} · X-Robots-Tag: ${xRobotsHeader || "(none)"}`,
         ]),
       ]),
+
+      snapshot.metaRefresh
+        ? el("div", { className: "kv-item" }, [
+            el("div", { className: "kv-head" }, [
+              el("span", {}, [t(loc, "labelMetaRefresh")]),
+              el(
+                "span",
+                {
+                  className:
+                    snapshot.metaRefresh.delaySec > 15 ? "pill pill-crit" : "pill pill-warn",
+                },
+                [`${snapshot.metaRefresh.delaySec}s`]
+              ),
+            ]),
+            el("div", { className: "kv-val" }, [
+              snapshot.metaRefresh.targetUrl
+                ? `${snapshot.metaRefresh.raw} → ${snapshot.metaRefresh.targetUrl}`
+                : snapshot.metaRefresh.raw,
+            ]),
+          ])
+        : null,
+
+      geo?.sitemap
+        ? el("div", { className: "kv-item" }, [
+            el("div", { className: "kv-head" }, [
+              el("span", {}, [t(loc, "labelSitemap")]),
+              el(
+                "span",
+                {
+                  className:
+                    geo.sitemap.status === "VALID_URLSET" || geo.sitemap.status === "VALID_INDEX"
+                      ? "pill pill-ok"
+                      : geo.sitemap.status === "INVALID_SOFT_404" ||
+                          geo.sitemap.status === "INVALID_XML"
+                        ? "pill pill-crit"
+                        : "pill pill-neutral",
+                },
+                [geo.sitemap.status]
+              ),
+            ]),
+            el("div", { className: "kv-val" }, [geo.sitemap.fetchedUrl]),
+            el("div", { className: "muted" }, [
+              pickText(loc, geo.sitemap.reasonEn, geo.sitemap.reasonZh),
+            ]),
+          ])
+        : null,
 
       el("div", { className: "kv-item" }, [
         el("div", { className: "kv-head" }, [el("span", {}, [t(loc, "labelLangViewport")])]),
@@ -270,41 +352,82 @@ export function renderOverviewTab(
     ]),
   ]);
 
-  // 5. Hreflang Matrix
-  const hasXDefault = snapshot.hreflangs.some((h) => h.isXDefault);
+  // 5. Hreflang Matrix (Merged HTML <link> + RFC 8288 HTTP Link Header)
+  const mergedHreflangs = getMergedHreflangs(session, snapshot);
+  const hlAudit = auditHreflangCluster({
+    hreflangs: mergedHreflangs,
+    pageUrl: snapshot.url,
+    canonicalUrl: snapshot.canonical || headerCanon,
+  });
+
+  const hreflangSummaryPills: HTMLElement[] = [];
+  if (mergedHreflangs.length === 0) {
+    hreflangSummaryPills.push(el("span", { className: "pill pill-neutral" }, ["0"]));
+  } else {
+    hreflangSummaryPills.push(
+      el("span", { className: hlAudit.hasSelfReference ? "pill pill-ok" : "pill pill-crit" }, [
+        hlAudit.hasSelfReference ? "SELF OK" : "NO SELF-REF",
+      ])
+    );
+    if (hlAudit.conflictingCodes.length > 0) {
+      hreflangSummaryPills.push(
+        el("span", { className: "pill pill-crit" }, [
+          `CONFLICT ×${hlAudit.conflictingCodes.length}`,
+        ])
+      );
+    }
+    hreflangSummaryPills.push(
+      el("span", { className: hlAudit.hasXDefault ? "pill pill-ok" : "pill pill-warn" }, [
+        hlAudit.hasXDefault ? `${mergedHreflangs.length} · x-default` : `${mergedHreflangs.length} · no x-default`,
+      ])
+    );
+  }
+
   const hreflangCard = el("div", { className: "card" }, [
     el("h2", { className: "section-title" }, [
       t(loc, "hreflangHeading"),
-      snapshot.hreflangs.length > 0
-        ? el("span", { className: hasXDefault ? "pill pill-ok" : "pill pill-warn" }, [
-            hasXDefault ? `${snapshot.hreflangs.length} · x-default OK` : `${snapshot.hreflangs.length} · No x-default`,
-          ])
-        : el("span", { className: "pill pill-neutral" }, ["0"]),
+      el("div", { className: "filter-group" }, hreflangSummaryPills),
     ]),
-    snapshot.hreflangs.length === 0
+    mergedHreflangs.length === 0
       ? el("div", { className: "muted" }, [t(loc, "noHreflang")])
       : el("table", { className: "data-table" }, [
           el("thead", {}, [
             el("tr", {}, [
-              el("th", {}, ["Code"]),
-              el("th", {}, ["ISO"]),
-              el("th", {}, ["Target URL"]),
+              el("th", {}, [t(loc, "colCode")]),
+              el("th", {}, [t(loc, "colIso")]),
+              el("th", {}, [t(loc, "colTargetUrl")]),
             ]),
           ]),
           el(
             "tbody",
             {},
-            snapshot.hreflangs.map((hl) =>
-              el("tr", {}, [
-                el("td", { className: "mono" }, [hl.hreflang]),
+            mergedHreflangs.map((hl, idx) => {
+              const isSelf = hlAudit.selfReferencedIndices.has(idx);
+              const isConflict = hlAudit.conflictingCodeSet.has(hl.hreflang.trim().toLowerCase());
+              const srcLabel = hl.source === "http" || hl.source === "header" ? "HTTP" : "HTML";
+              return el("tr", {}, [
+                el("td", { className: "mono" }, [
+                  el("div", { className: "filter-group" }, [
+                    el("strong", {}, [hl.hreflang || "(empty)"]),
+                    el(
+                      "span",
+                      { className: srcLabel === "HTTP" ? "pill pill-accent" : "pill pill-neutral" },
+                      [srcLabel]
+                    ),
+                  ]),
+                ]),
                 el("td", {}, [
-                  el("span", { className: hl.validCode ? "pill pill-ok" : "pill pill-crit" }, [
-                    hl.validCode ? "VALID" : "INVALID",
+                  el("div", { className: "filter-group" }, [
+                    el("span", { className: hl.validCode ? "pill pill-ok" : "pill pill-crit" }, [
+                      hl.validCode ? "VALID" : "INVALID",
+                    ]),
+                    isSelf ? el("span", { className: "pill pill-ok" }, ["SELF"]) : null,
+                    isConflict ? el("span", { className: "pill pill-crit" }, ["CONFLICT"]) : null,
                   ]),
                 ]),
                 el("td", { className: "mono" }, [hl.href]),
-              ])
-            )
+              ]);
+            })
           ),
         ]),
   ]);

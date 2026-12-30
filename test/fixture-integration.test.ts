@@ -5,7 +5,10 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { detectHeaderConflicts } from "../src/analyzers/header-conflicts.js";
-import { validateLlmsDocument } from "../src/analyzers/llms-validator.js";
+import {
+  validateLlmsDocument,
+  validateSitemapDocument,
+} from "../src/analyzers/llms-validator.js";
 import {
   buildCurlSnippet,
   exportCsvRedirects,
@@ -62,9 +65,34 @@ describe("Local HTTP Fixture Server End-to-End Pipeline Integration", () => {
             "",
             "User-agent: OAI-SearchBot",
             "Allow: /",
-            `Sitemap: ${baseUrl}/sitemap.xml`,
+            `Sitemap: ${baseUrl}/custom-sitemap.xml`,
           ].join("\n")
         );
+        return;
+      }
+      if (reqUrl === "/custom-sitemap.xml") {
+        res.writeHead(200, { "Content-Type": "application/xml; charset=utf-8" });
+        res.end(
+          `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${baseUrl}/</loc></url><url><loc>${baseUrl}/guide</loc></url></urlset>`
+        );
+        return;
+      }
+      if (reqUrl === "/huge-stream") {
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+        // Stream 2.6 MB in 64 KB chunks so client cancels around 2.0 MB
+        const chunk = "A".repeat(65536);
+        let sent = 0;
+        const writeNext = () => {
+          while (sent < 42 && !res.destroyed) {
+            sent++;
+            if (!res.write(chunk)) {
+              res.once("drain", writeNext);
+              return;
+            }
+          }
+          if (!res.destroyed) res.end();
+        };
+        writeNext();
         return;
       }
       if (reqUrl === "/llms.txt") {
@@ -164,11 +192,20 @@ describe("Local HTTP Fixture Server End-to-End Pipeline Integration", () => {
     assert.ok(session);
     assert.equal(session.hops.length, 3);
 
-    // 2. Fetch /robots.txt, /llms.txt, and /llms-full.txt (which returns an SPA HTML soft-404)
+    // 2. Fetch /robots.txt, /llms.txt, /llms-full.txt (soft-404), and primary Sitemap (/custom-sitemap.xml from robots.txt)
     const geoBundle = await fetchSiteGeoResources(`${baseUrl}/csr-trap`);
     assert.equal(geoBundle.robotsTxt.status, 200);
     assert.equal(geoBundle.llmsTxt.status, 200);
     assert.equal(geoBundle.llmsFullTxt.status, 200);
+    assert.equal(geoBundle.sitemapSource, "robots.txt");
+    assert.equal(geoBundle.sitemapXml?.status, 200);
+    assert.equal(geoBundle.sitemapXml?.fetchedUrl, `${baseUrl}/custom-sitemap.xml`);
+
+    // 2b. Verify 2MB streaming cap on /huge-stream (2.6 MB endpoint capped cleanly at 2,097,152 bytes)
+    const hugeRes = await fetchCleanCrawlerHtml(`${baseUrl}/huge-stream`);
+    assert.equal(hugeRes.status, 200);
+    assert.equal(hugeRes.truncatedBytes, true);
+    assert.equal(hugeRes.rawHtml.length, 2 * 1024 * 1024);
 
     const robotsEval = evaluateRobotsForUrl({
       pageUrl: `${baseUrl}/csr-trap`,
@@ -203,6 +240,16 @@ describe("Local HTTP Fixture Server End-to-End Pipeline Integration", () => {
     });
     assert.equal(llmsSoft404.status, "INVALID_SOFT_404");
 
+    const sitemapValid = validateSitemapDocument({
+      fetchedUrl: geoBundle.sitemapXml!.fetchedUrl,
+      source: geoBundle.sitemapSource ?? "default",
+      httpStatus: geoBundle.sitemapXml!.status,
+      contentType: geoBundle.sitemapXml!.contentType,
+      body: geoBundle.sitemapXml!.body,
+    });
+    assert.equal(sitemapValid.status, "VALID_URLSET");
+    assert.equal(sitemapValid.urlCount, 2);
+
     // 3. Broken link checker probe against /dead-link and /
     const deadProbe = await checkSingleLinkStatus(`${baseUrl}/dead-link`);
     assert.equal(deadProbe.status, 404);
@@ -227,6 +274,7 @@ describe("Local HTTP Fixture Server End-to-End Pipeline Integration", () => {
       canonicalCount: 1,
       metaRobots: "index, follow",
       metaGooglebot: "",
+      metaRefresh: null,
       viewport: "width=device-width",
       charset: "UTF-8",
       lang: "en",
@@ -259,6 +307,7 @@ describe("Local HTTP Fixture Server End-to-End Pipeline Integration", () => {
       robots: robotsEval,
       llmsTxt: llmsValid,
       llmsFullTxt: llmsSoft404,
+      sitemap: sitemapValid,
       schema,
       ssrDiff,
     });
@@ -283,14 +332,22 @@ describe("Local HTTP Fixture Server End-to-End Pipeline Integration", () => {
     };
 
     const mdOut = path.join(TEMP_E2E_DIR, "report.md");
+    const mdZhOut = path.join(TEMP_E2E_DIR, "report.zh-CN.md");
     const jsonOut = path.join(TEMP_E2E_DIR, "report.json");
     const csvOut = path.join(TEMP_E2E_DIR, "hops.csv");
 
     fs.writeFileSync(mdOut, exportMarkdownReport(bundle), "utf8");
+    fs.writeFileSync(mdZhOut, exportMarkdownReport(bundle, "zh-CN"), "utf8");
     fs.writeFileSync(jsonOut, exportJsonReport(bundle), "utf8");
     fs.writeFileSync(csvOut, exportCsvRedirects(session.hops), "utf8");
 
-    assert.ok(fs.readFileSync(mdOut, "utf8").includes("dual-canonical-mismatch") || fs.readFileSync(mdOut, "utf8").includes("Dual Canonical Mismatch"));
+    const enMdText = fs.readFileSync(mdOut, "utf8");
+    const zhMdText = fs.readFileSync(mdZhOut, "utf8");
+    assert.ok(enMdText.includes("Dual Canonical Mismatch"));
+    assert.ok(enMdText.includes("Sitemap XML"));
+    assert.ok(zhMdText.includes("高优诊断问题清单"));
+    assert.ok(zhMdText.includes("Canonical 双重声明不一致"));
+    assert.ok(zhMdText.includes("合规 XML &lt;urlset&gt;"));
     assert.equal(JSON.parse(fs.readFileSync(jsonOut, "utf8")).session.hops.length, 3);
     assert.ok(buildCurlSnippet( `${baseUrl}/hop-chain`).startsWith("curl -IL"));
   });

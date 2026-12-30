@@ -5,16 +5,22 @@
  */
 import { el, mountSafeChildren } from "../../shared/dom-safe.js";
 import { pickText, t } from "../../shared/i18n.js";
-import type { BotAccessEvaluation, DomSeoSnapshot, GeoAuditResult, LlmsValidationResult } from "../../shared/types.js";
+import type {
+  BotAccessEvaluation,
+  DomSeoSnapshot,
+  GeoAuditResult,
+  LlmsValidationResult,
+  SitemapValidationResult,
+} from "../../shared/types.js";
 import type { UiActionContext } from "../ui-helpers.js";
 
 function renderBotTable(bots: BotAccessEvaluation[], isRetrieval: boolean, locale: "en" | "zh-CN"): HTMLElement {
   return el("table", { className: "data-table" }, [
     el("thead", {}, [
       el("tr", {}, [
-        el("th", {}, ["Bot / Token"]),
-        el("th", {}, ["Access"]),
-        el("th", {}, ["Matched Rule"]),
+        el("th", {}, [t(locale, "colBotToken")]),
+        el("th", {}, [t(locale, "colAccess")]),
+        el("th", {}, [t(locale, "colMatchedRule")]),
       ]),
     ]),
     el(
@@ -57,6 +63,31 @@ function renderLlmsRow(res: LlmsValidationResult, locale: "en" | "zh-CN"): HTMLE
   ]);
 }
 
+function renderSitemapRow(res: SitemapValidationResult, locale: "en" | "zh-CN"): HTMLElement {
+  const pillClass =
+    res.status === "VALID_URLSET" || res.status === "VALID_INDEX"
+      ? "pill pill-ok"
+      : res.status === "INVALID_SOFT_404" || res.status === "INVALID_XML"
+        ? "pill pill-crit"
+        : "pill pill-neutral";
+
+  return el("div", { className: "kv-item" }, [
+    el("div", { className: "kv-head" }, [
+      el("div", { className: "filter-group" }, [
+        el("span", { className: "mono" }, ["Sitemap XML"]),
+        el(
+          "span",
+          { className: res.source === "robots.txt" ? "pill pill-accent" : "pill pill-neutral" },
+          [res.source === "robots.txt" ? "robots.txt" : "/sitemap.xml"]
+        ),
+      ]),
+      el("span", { className: pillClass }, [res.status]),
+    ]),
+    el("div", { className: "mono" }, [res.fetchedUrl]),
+    el("div", { className: "muted" }, [pickText(locale, res.reasonEn, res.reasonZh)]),
+  ]);
+}
+
 export function renderGeoSchemaTab(
   container: HTMLElement,
   data: {
@@ -72,7 +103,7 @@ export function renderGeoSchemaTab(
     mountSafeChildren(
       container,
       el("div", { className: "panel-inner" }, [
-        el("div", { className: "card muted" }, ["Loading 2026 GEO & Schema diagnostics…"]),
+        el("div", { className: "card muted" }, [t(loc, "loadingGeo")]),
       ])
     );
     return;
@@ -131,12 +162,13 @@ export function renderGeoSchemaTab(
     renderBotTable(geo.robots.trainingBots, false, loc),
   ]);
 
-  // 4. /llms.txt & /llms-full.txt Verification
+  // 4. /llms.txt, /llms-full.txt & Primary Sitemap XML Verification
   const llmsCard = el("div", { className: "card" }, [
     el("h2", { className: "section-title" }, [t(loc, "llmsHeading")]),
     el("div", { className: "kv-list" }, [
       renderLlmsRow(geo.llmsTxt, loc),
       renderLlmsRow(geo.llmsFullTxt, loc),
+      geo.sitemap ? renderSitemapRow(geo.sitemap, loc) : null,
     ]),
   ]);
 
@@ -185,7 +217,7 @@ export function renderGeoSchemaTab(
             ent.id ? el("div", { className: "mono muted" }, [`@id: ${ent.id}`]) : null,
             ent.missingFields.length > 0
               ? el("div", { className: "mono", style: { color: "var(--warn-fg)" } }, [
-                  `Missing recommended: ${ent.missingFields.join(", ")}`,
+                  `${t(loc, "missingRecommendedFields")}: ${ent.missingFields.join(", ")}`,
                 ])
               : null,
             ent.sameAs.length > 0

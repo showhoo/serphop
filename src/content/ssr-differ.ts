@@ -94,7 +94,9 @@ function extractSignalsViaDomParser(rawHtml: string, baseUrl: string): Extracted
     .filter(Boolean);
   const metaRobots = robotsParts.join(", ");
 
-  const hreflangs = Array.from(doc.querySelectorAll('link[rel="alternate" i][hreflang]')).map((el) => ({
+  const hreflangs = Array.from(
+    doc.querySelectorAll('link[rel~="alternate" i][hreflang], link[rel="alternate" i][hreflang]')
+  ).map((el) => ({
     hreflang: (el.getAttribute("hreflang") ?? "").trim().toLowerCase(),
     href: resolveMaybeUrl(el.getAttribute("href") ?? "", baseUrl),
   }));

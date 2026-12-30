@@ -107,7 +107,13 @@ export interface HreflangItem {
   href: string;
   validCode: boolean;
   isXDefault: boolean;
-  source: "html" | "header";
+  source: "html" | "http" | "header";
+}
+
+export interface MetaRefreshInfo {
+  raw: string;
+  delaySec: number;
+  targetUrl?: string;
 }
 
 export interface HeadingItem {
@@ -177,6 +183,7 @@ export interface DomSeoSnapshot {
   canonicalCount: number;
   metaRobots: string;
   metaGooglebot: string;
+  metaRefresh: MetaRefreshInfo | null;
   viewport: string;
   charset: string;
   lang: string;
@@ -345,12 +352,35 @@ export interface HeaderConflictIssue {
   htmlValue?: string;
 }
 
+export type SitemapValidationStatus =
+  | "VALID_URLSET"
+  | "VALID_INDEX"
+  | "MISSING"
+  | "INVALID_SOFT_404"
+  | "INVALID_XML"
+  | "HTTP_ERROR";
+
+export interface SitemapValidationResult {
+  fetchedUrl: string;
+  source: "robots.txt" | "default";
+  httpStatus: number;
+  contentType: string;
+  status: SitemapValidationStatus;
+  urlCount: number;
+  childSitemapCount: number;
+  byteSize: number;
+  truncatedBytes?: boolean;
+  reasonEn: string;
+  reasonZh: string;
+}
+
 export interface GeoAuditResult {
   score: number;
   grade: "A" | "B" | "C" | "D" | "F";
   robots: RobotsEvalResult;
   llmsTxt: LlmsValidationResult;
   llmsFullTxt: LlmsValidationResult;
+  sitemap?: SitemapValidationResult;
   schema: SchemaAuditResult;
   notesEn: string[];
   notesZh: string[];
@@ -382,6 +412,7 @@ export interface RawFetchedResource {
   contentType: string;
   body: string;
   byteLength: number;
+  truncatedBytes?: boolean;
   error?: string;
 }
 
@@ -390,6 +421,8 @@ export interface GeoResourceBundle {
   robotsTxt: RawFetchedResource;
   llmsTxt: RawFetchedResource;
   llmsFullTxt: RawFetchedResource;
+  sitemapXml?: RawFetchedResource;
+  sitemapSource?: "robots.txt" | "default";
 }
 
 export interface FullAuditReportBundle {

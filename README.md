@@ -39,14 +39,14 @@ Supports switching between **Same-Origin Session** (for authenticated staging en
   - **8 Live AI Retrieval & Citation Bots**: `OAI-SearchBot`, `ChatGPT-User`, `PerplexityBot`, `Perplexity-User`, `Claude-SearchBot`, `Claude-User`, `Googlebot`, `Bingbot`
   - **6 Foundation Model Training Crawlers**: `GPTBot`, `ClaudeBot`, `Google-Extended`, `CCBot`, `Applebot-Extended`, `Bytespider`
   - **Page-level AI directives**: `noai`, `noimageai`, `nosnippet`, `max-snippet:0`
-- **`/llms.txt` & `/llms-full.txt` Soft-404 Validator**: Rejects SPA HTML shells returning `200 OK` with `text/html` or `<!DOCTYPE html>`, and extracts Markdown `# H1`, summary quote, section count, and curated link count.
+- **`/llms.txt`, `/llms-full.txt` & Primary `sitemap.xml` Soft-404 Validator**: Rejects SPA HTML shells returning `200 OK` with `text/html` or `<!DOCTYPE html>`, validates XML `<urlset>` / `<sitemapindex>` Sitemaps (probing the first `Sitemap:` URL in `/robots.txt` or `/sitemap.xml` under a memory-safe 2 MB streaming cap), and extracts `/llms.txt` Markdown `# H1`, summary quote, section count, and curated link count.
 - **Schema.org JSON-LD `@graph` Auditor**: Flattens nested `@graph` arrays, pinpoints JSON syntax errors by line/column/offset, and audits recommended fields plus `sameAs` authority links (Wikipedia, Wikidata, GitHub, LinkedIn, etc.).
 
 ### 4. On-Page SEO, Live Core Web Vitals & 1-Click Diagnostic Exports
-- **Title & Description SERP Pixel Meters**: Canvas 2D pixel measurement (`600px` desktop / `540px` mobile truncation thresholds).
+- **Title & Description SERP Pixel Meters & Multilingual Hreflang Audit**: Canvas 2D pixel measurement (`600px` desktop / `540px` mobile truncation thresholds) with 1-click Copy buttons, plus unified HTML `<link>` + RFC 8288 HTTP `Link` `hreflang` cluster auditing (catching missing self-references and conflicting duplicate language codes).
 - **Live Core Web Vitals (`TTFB`, `LCP`, `CLS`, `INP`)**: Collected via buffered `PerformanceObserver` with 1-click **Locate in Page** scrolling and element highlighting (`data-serphop-highlight`).
-- **Headings, Links & Media**: Indented `H1–H6` tree with skipped-level badges (`H1 → H3`), user-triggered rate-limited Broken Link Checker (`5 req/s`), Open Graph & X Card visual previews (`referrerPolicy="no-referrer"`), and LCP `loading="lazy"` above-the-fold warnings.
-- **1-Click Export**: Copy or download clean **Markdown diagnostic tickets**, **JSON snapshots**, **CSV tables** (hops, headings, links), and `curl -IL` reproduction commands without requiring the `downloads` browser permission.
+- **Headings, Links & Media**: Indented `H1–H6` tree with skipped-level badges (`H1 → H3`), instant keyword filters for HTTP headers and links, cancellable rate-limited Broken Link Checker (`5 req/s`), Open Graph & X Card visual previews (`referrerPolicy="no-referrer"`), and LCP `loading="lazy"` above-the-fold warnings.
+- **1-Click Bilingual Export**: Copy or download localized (`EN` / `zh-CN`) **Markdown diagnostic tickets**, **JSON snapshots**, **CSV tables** (hops, headings, links), and `curl -IL` reproduction commands without requiring the `downloads` browser permission.
 
 ---
 

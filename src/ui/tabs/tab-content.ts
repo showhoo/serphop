@@ -14,13 +14,22 @@ import { buildSlugFilename, type UiActionContext } from "../ui-helpers.js";
 
 type LinkFilterKind = "all" | "internal" | "external" | "nofollow" | "empty";
 let activeLinkFilter: LinkFilterKind = "all";
+let activeLinkQuery = "";
 
-function filterLinks(links: LinkItem[], filter: LinkFilterKind): LinkItem[] {
-  if (filter === "internal") return links.filter((l) => l.isInternal);
-  if (filter === "external") return links.filter((l) => l.isExternal);
-  if (filter === "nofollow") return links.filter((l) => l.isNofollow);
-  if (filter === "empty") return links.filter((l) => l.isEmptyAnchor || l.isJsPseudo);
-  return links;
+function filterLinks(links: LinkItem[], filter: LinkFilterKind, rawQuery = ""): LinkItem[] {
+  let base = links;
+  if (filter === "internal") base = links.filter((l) => l.isInternal);
+  else if (filter === "external") base = links.filter((l) => l.isExternal);
+  else if (filter === "nofollow") base = links.filter((l) => l.isNofollow);
+  else if (filter === "empty") base = links.filter((l) => l.isEmptyAnchor || l.isJsPseudo);
+
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return base;
+
+  return base.filter((l) => {
+    const text = `${l.anchorText} ${l.ariaLabel} ${l.imgAlt} ${l.resolvedUrl} ${l.href} ${l.rel.join(" ")}`.toLowerCase();
+    return text.includes(q);
+  });
 }
 
 export function renderContentOutlineTab(
@@ -39,7 +48,7 @@ export function renderContentOutlineTab(
     mountSafeChildren(
       container,
       el("div", { className: "panel-inner" }, [
-        el("div", { className: "card muted" }, ["No DOM snapshot available."]),
+        el("div", { className: "card muted" }, [t(loc, "noDomSnapshot")]),
       ])
     );
     return;
@@ -132,9 +141,73 @@ export function renderContentOutlineTab(
     ),
   ]);
 
-  // 2. Links Audit & User-Triggered Broken Link Checker
-  const filteredLinks = filterLinks(snapshot.links, activeLinkFilter);
+  // 2. Links Audit, Instant Keyword Filter & User-Triggered Broken Link Checker
   const lc = snapshot.linkCounts;
+  const linksTbody = el("tbody");
+  const matchCountBadge = el("span", { className: "pill pill-neutral" }, ["0"]);
+
+  function renderLinkRows(): void {
+    const filteredLinks = filterLinks(snapshot!.links, activeLinkFilter, activeLinkQuery);
+    matchCountBadge.textContent = `${filteredLinks.length}`;
+
+    if (filteredLinks.length === 0) {
+      mountSafeChildren(
+        linksTbody,
+        el("tr", {}, [
+          el("td", { className: "muted", attrs: { colspan: 3 } }, [t(loc, "noMatchingLinks")]),
+        ])
+      );
+      return;
+    }
+
+    mountSafeChildren(
+      linksTbody,
+      ...filteredLinks.slice(0, 150).map((lnk) => {
+        const flags: HTMLElement[] = [];
+        if (typeof lnk.checkStatus === "number") {
+          const st = lnk.checkStatus;
+          const cls = st >= 200 && st < 400 ? "pill pill-ok" : "pill pill-crit";
+          flags.push(el("span", { className: cls }, [st > 0 ? String(st) : "ERR"]));
+        } else if (lnk.checkStatus === "checking") {
+          flags.push(el("span", { className: "pill pill-neutral" }, ["…"]));
+        } else if (lnk.checkStatus === "error") {
+          flags.push(el("span", { className: "pill pill-crit" }, ["ERR"]));
+        }
+
+        if (lnk.isJsPseudo) flags.push(el("span", { className: "pill pill-warn" }, ["JS/PSEUDO"]));
+        else if (lnk.isExternal) flags.push(el("span", { className: "pill pill-accent" }, ["EXT"]));
+        else flags.push(el("span", { className: "pill pill-neutral" }, ["INT"]));
+
+        if (lnk.isNofollow) flags.push(el("span", { className: "pill pill-warn" }, ["nofollow"]));
+        if (lnk.isEmptyAnchor) flags.push(el("span", { className: "pill pill-crit" }, ["EMPTY"]));
+
+        const label = lnk.anchorText || lnk.ariaLabel || lnk.imgAlt || "(no anchor text)";
+
+        return el("tr", {}, [
+          el("td", {}, [el("div", { className: "filter-group" }, flags)]),
+          el("td", {}, [
+            el("div", {}, [label.slice(0, 80)]),
+            el("div", { className: "mono muted" }, [(lnk.resolvedUrl || lnk.href).slice(0, 100)]),
+          ]),
+          el("td", {}, [
+            lnk.selector
+              ? el(
+                  "button",
+                  {
+                    type: "button",
+                    className: "btn btn-xs",
+                    title: t(loc, "locateInPage"),
+                    attrs: { "aria-label": t(loc, "locateInPage") },
+                    onClick: () => void ctx.highlightSelector(lnk.selector, "Link"),
+                  },
+                  ["⌖"]
+                )
+              : null,
+          ]),
+        ]);
+      })
+    );
+  }
 
   function makeFilterBtn(kind: LinkFilterKind, label: string, count: number): HTMLElement {
     return el(
@@ -150,6 +223,8 @@ export function renderContentOutlineTab(
       [`${label} (${count})`]
     );
   }
+
+  renderLinkRows();
 
   const linksCard = el("div", { className: "card" }, [
     el("div", { className: "toolbar-row" }, [
@@ -169,6 +244,17 @@ export function renderContentOutlineTab(
               : t(loc, "checkBrokenLinks"),
           ]
         ),
+        checkingBrokenLinks
+          ? el(
+              "button",
+              {
+                type: "button",
+                className: "btn btn-xs btn-danger",
+                onClick: () => ctx.onCancelBrokenLinkCheck(),
+              },
+              [t(loc, "stopBrokenLinks")]
+            )
+          : null,
         el(
           "button",
           {
@@ -192,60 +278,29 @@ export function renderContentOutlineTab(
       makeFilterBtn("nofollow", t(loc, "filterNofollow"), lc.nofollow),
       makeFilterBtn("empty", t(loc, "filterEmptyAnchor"), lc.emptyAnchor + lc.jsPseudo),
     ]),
+    el("div", { className: "toolbar-row", style: { width: "100%" } }, [
+      el("input", {
+        type: "search",
+        className: "filter-input",
+        placeholder: t(loc, "filterLinksPlaceholder"),
+        value: activeLinkQuery,
+        attrs: { "aria-label": t(loc, "filterLinksPlaceholder") },
+        onInput: (ev) => {
+          activeLinkQuery = (ev.currentTarget as HTMLInputElement | null)?.value ?? "";
+          renderLinkRows();
+        },
+      }),
+      matchCountBadge,
+    ]),
     el("table", { className: "data-table" }, [
       el("thead", {}, [
         el("tr", {}, [
-          el("th", {}, ["Status / Flags"]),
-          el("th", {}, ["Anchor & URL"]),
+          el("th", {}, [t(loc, "colStatusFlags")]),
+          el("th", {}, [t(loc, "colAnchorUrl")]),
           el("th", {}, [""]),
         ]),
       ]),
-      el(
-        "tbody",
-        {},
-        filteredLinks.slice(0, 150).map((lnk) => {
-          const flags: HTMLElement[] = [];
-          if (typeof lnk.checkStatus === "number") {
-            const st = lnk.checkStatus;
-            const cls = st >= 200 && st < 400 ? "pill pill-ok" : "pill pill-crit";
-            flags.push(el("span", { className: cls }, [st > 0 ? String(st) : "ERR"]));
-          } else if (lnk.checkStatus === "checking") {
-            flags.push(el("span", { className: "pill pill-neutral" }, ["…"]));
-          } else if (lnk.checkStatus === "error") {
-            flags.push(el("span", { className: "pill pill-crit" }, ["ERR"]));
-          }
-
-          if (lnk.isJsPseudo) flags.push(el("span", { className: "pill pill-warn" }, ["JS/PSEUDO"]));
-          else if (lnk.isExternal) flags.push(el("span", { className: "pill pill-accent" }, ["EXT"]));
-          else flags.push(el("span", { className: "pill pill-neutral" }, ["INT"]));
-
-          if (lnk.isNofollow) flags.push(el("span", { className: "pill pill-warn" }, ["nofollow"]));
-          if (lnk.isEmptyAnchor) flags.push(el("span", { className: "pill pill-crit" }, ["EMPTY"]));
-
-          const label = lnk.anchorText || lnk.ariaLabel || lnk.imgAlt || "(no anchor text)";
-
-          return el("tr", {}, [
-            el("td", {}, [el("div", { className: "filter-group" }, flags)]),
-            el("td", {}, [
-              el("div", {}, [label.slice(0, 80)]),
-              el("div", { className: "mono muted" }, [(lnk.resolvedUrl || lnk.href).slice(0, 100)]),
-            ]),
-            el("td", {}, [
-              lnk.selector
-                ? el(
-                    "button",
-                    {
-                      type: "button",
-                      className: "btn btn-xs",
-                      onClick: () => void ctx.highlightSelector(lnk.selector, "Link"),
-                    },
-                    ["⌖"]
-                  )
-                : null,
-            ]),
-          ]);
-        })
-      ),
+      linksTbody,
     ]),
   ]);
 

@@ -8,6 +8,10 @@
  * - 4xx / 5xx / noindex  -> "404" / "410" / "500" / "NOIX" / "ERR" (#DC2626 Alert Red)
  * - Non-HTTP(S) pages    -> "" (Cleared)
  */
+import {
+  getAuthoritativeHttpHop,
+} from "../analyzers/header-conflicts.js";
+import { extractApplicableXRobotsDirectives } from "../analyzers/robots-parser.js";
 import { getRawExtensionApi, isHttpUrl } from "../shared/browser-api.js";
 import { BADGE_COLORS } from "../shared/constants.js";
 import type { BadgeDescriptor, RedirectHop, TabHopSession } from "../shared/types.js";
@@ -15,8 +19,9 @@ import type { BadgeDescriptor, RedirectHop, TabHopSession } from "../shared/type
 const DEFAULT_TITLE = "SerpHop — Technical SEO & Redirect Tracer";
 
 function hasNoindexHeader(xRobotsTag: string | undefined): boolean {
-  if (!xRobotsTag) return false;
-  return /(?:^|[\s,;:])(?:noindex|none)(?:$|[\s,;])/i.test(xRobotsTag);
+  const applicable = extractApplicableXRobotsDirectives(xRobotsTag ?? "");
+  if (!applicable) return false;
+  return /(?:^|[\s,;])(?:noindex|none)(?:$|[\s,;])/i.test(applicable);
 }
 
 export function computeBadgeDescriptor(session: TabHopSession | null): BadgeDescriptor {
@@ -30,8 +35,6 @@ export function computeBadgeDescriptor(session: TabHopSession | null): BadgeDesc
   }
 
   const redirectHops: RedirectHop[] = [];
-  let finalHop: RedirectHop | null = null;
-
   for (const hop of session.hops) {
     if (
       hop.kind === "server_redirect" ||
@@ -41,14 +44,9 @@ export function computeBadgeDescriptor(session: TabHopSession | null): BadgeDesc
     ) {
       redirectHops.push(hop);
     }
-    if (hop.kind === "final" || hop.kind === "error") {
-      finalHop = hop;
-    }
   }
 
-  if (!finalHop) {
-    finalHop = session.hops[session.hops.length - 1] ?? null;
-  }
+  const finalHop = getAuthoritativeHttpHop(session);
 
   if (!finalHop) {
     return {

@@ -11,9 +11,16 @@ import type {
   LlmsValidationResult,
   RobotsEvalResult,
   SchemaAuditResult,
+  SitemapValidationResult,
   SsrDiffResult,
   TabHopSession,
 } from "../shared/types.js";
+import {
+  auditHreflangCluster,
+  extractCanonicalFromLinkHeader,
+  getAuthoritativeHttpHop,
+  getMergedHreflangs,
+} from "./header-conflicts.js";
 
 function scoreToGrade(score: number): "A" | "B" | "C" | "D" | "F" {
   if (score >= 90) return "A";
@@ -27,10 +34,11 @@ export function computeGeoAuditScore(params: {
   robots: RobotsEvalResult;
   llmsTxt: LlmsValidationResult;
   llmsFullTxt: LlmsValidationResult;
+  sitemap?: SitemapValidationResult;
   schema: SchemaAuditResult;
   ssrDiff: SsrDiffResult | null;
 }): GeoAuditResult {
-  const { robots, llmsTxt, llmsFullTxt, schema, ssrDiff } = params;
+  const { robots, llmsTxt, llmsFullTxt, sitemap, schema, ssrDiff } = params;
   let score = 100;
   const notesEn: string[] = [];
   const notesZh: string[] = [];
@@ -84,6 +92,22 @@ export function computeGeoAuditScore(params: {
     notesZh.push("/llms-full.txt 存在 HTML 软 404 假阳性（-5 分）。");
   }
 
+  // 3b. Primary Sitemap XML verification
+  if (sitemap) {
+    if (sitemap.status === "INVALID_SOFT_404" || sitemap.status === "INVALID_XML") {
+      score -= 8;
+      notesEn.push(`Primary Sitemap (${sitemap.status}): ${sitemap.reasonEn} (-8 pts).`);
+      notesZh.push(`站点地图异常（${sitemap.status}）：${sitemap.reasonZh}（-8 分）。`);
+    } else if (sitemap.status === "MISSING" || sitemap.status === "HTTP_ERROR") {
+      score -= 5;
+      notesEn.push(`Primary Sitemap missing or unreachable (${sitemap.httpStatus || "ERR"}) (-5 pts).`);
+      notesZh.push(`未检出可用 XML Sitemap 站点地图（${sitemap.httpStatus || "ERR"}）（-5 分）。`);
+    } else {
+      notesEn.push(sitemap.reasonEn + ".");
+      notesZh.push(sitemap.reasonZh + "。");
+    }
+  }
+
   // 4. Schema.org JSON-LD & Entity Authority
   if (schema.syntaxErrors.length > 0) {
     score -= 15;
@@ -119,6 +143,7 @@ export function computeGeoAuditScore(params: {
     robots,
     llmsTxt,
     llmsFullTxt,
+    sitemap,
     schema,
     notesEn,
     notesZh,
@@ -140,9 +165,23 @@ export function computeOverallHealthScore(params: {
   let reasonEn = "Indexable (HTTP 200 & no blocking directives)";
   let reasonZh = "允许索引（HTTP 200 且无阻断指令）";
 
-  // 1. HTTP status & Hop checks
-  const finalHop = session?.hops[session.hops.length - 1];
-  if (finalHop && finalHop.statusCode >= 400) {
+  // 1. Authoritative HTTP document status & Hop checks (preserved across SPA pushState routes)
+  const finalHop = getAuthoritativeHttpHop(session);
+  if (finalHop && finalHop.kind === "error") {
+    indexable = false;
+    reasonEn = `Network error (${finalHop.errorText || "unreachable"})`;
+    reasonZh = `网络请求失败（${finalHop.errorText || "不可达"}），无法被索引`;
+    score -= 45;
+    issues.push({
+      id: "http-network-error",
+      severity: "critical",
+      category: "indexability",
+      titleEn: "Document Network Error",
+      titleZh: "页面网络层请求失败",
+      detailEn: `Main document request failed (${finalHop.errorText || "error"}).`,
+      detailZh: `主文档请求发生网络错误（${finalHop.errorText || "error"}）。`,
+    });
+  } else if (finalHop && finalHop.statusCode >= 400) {
     indexable = false;
     reasonEn = `Non-indexable HTTP ${finalHop.statusCode} response`;
     reasonZh = `HTTP ${finalHop.statusCode} 错误响应，无法被索引`;
@@ -152,9 +191,9 @@ export function computeOverallHealthScore(params: {
       severity: "critical",
       category: "indexability",
       titleEn: `HTTP ${finalHop.statusCode} Error Status`,
-      titleZh: `最终落地页返回 HTTP ${finalHop.statusCode} 错误状态码`,
-      detailEn: `Page returned HTTP ${finalHop.statusCode} (${finalHop.url}). Search engines drop 4xx/5xx URLs.`,
-      detailZh: `页面返回了 HTTP ${finalHop.statusCode}，搜索引擎会将 4xx/5xx 页面移出索引库。`,
+      titleZh: `主文档返回 HTTP ${finalHop.statusCode} 错误状态码`,
+      detailEn: `Authoritative HTTP document returned ${finalHop.statusCode} (${finalHop.url}). Search engines drop 4xx/5xx URLs.`,
+      detailZh: `页面底层 HTTP 文档返回了 ${finalHop.statusCode}，搜索引擎会将 4xx/5xx 页面移出索引库。`,
     });
   }
 
@@ -209,8 +248,138 @@ export function computeOverallHealthScore(params: {
     });
   }
 
+  if (geo?.sitemap) {
+    const sm = geo.sitemap;
+    if (sm.status === "INVALID_SOFT_404" || sm.status === "INVALID_XML") {
+      score -= 6;
+      issues.push({
+        id: "sitemap-invalid",
+        severity: "warning",
+        category: "geo",
+        titleEn:
+          sm.status === "INVALID_SOFT_404"
+            ? "Primary Sitemap XML Returns HTML Soft-404"
+            : "Malformed Primary Sitemap XML",
+        titleZh:
+          sm.status === "INVALID_SOFT_404"
+            ? "站点地图 Sitemap.xml 返回了 HTML 软 404 页面"
+            : "主站点地图 Sitemap.xml 格式非法",
+        detailEn: `${sm.fetchedUrl}: ${sm.reasonEn}.`,
+        detailZh: `${sm.fetchedUrl}：${sm.reasonZh}。`,
+      });
+    } else if (sm.status === "MISSING") {
+      score -= 2;
+      issues.push({
+        id: "sitemap-missing",
+        severity: "info",
+        category: "geo",
+        titleEn: "No XML Sitemap Published (/sitemap.xml HTTP 404)",
+        titleZh: "未发布 XML Sitemap 站点地图",
+        detailEn: `Declare a valid XML Sitemap in /robots.txt or at ${sm.fetchedUrl} to accelerate URL discovery.`,
+        detailZh: `建议在 /robots.txt 声明 Sitemap 或发布 ${sm.fetchedUrl} 以加速搜索引擎与 AI 爬虫发现页面。`,
+      });
+    }
+  }
+
   // 4. On-page DOM snapshot checks
   if (snapshot) {
+    // 4a. Meta http-equiv="refresh" checks (delayed / sneaky > 15s / instant)
+    if (snapshot.metaRefresh) {
+      const mr = snapshot.metaRefresh;
+      if (mr.delaySec > 15) {
+        const isRedirect = Boolean(mr.targetUrl);
+        score -= isRedirect ? 15 : 8;
+        issues.push({
+          id: "delayed-meta-refresh",
+          severity: isRedirect ? "critical" : "warning",
+          category: "redirects",
+          titleEn: isRedirect
+            ? `Sneaky / Long-Delayed Meta Refresh Redirect (${mr.delaySec}s)`
+            : `Delayed Meta Refresh Auto-Reload (${mr.delaySec}s)`,
+          titleZh: isRedirect
+            ? `检出长延迟 Meta Refresh 隐蔽跳转（${mr.delaySec} 秒 > 15 秒）`
+            : `检出延迟 Meta Refresh 自动刷新（${mr.delaySec} 秒）`,
+          detailEn: `Found <meta http-equiv="refresh" content="${mr.raw}">. Delayed refreshes (> 15s) evade initial redirect tracing, hurt WCAG accessibility, and confuse search indexing.`,
+          detailZh: `检出 <meta http-equiv="refresh" content="${mr.raw}">。超过 15 秒的延迟跳转易触发搜索引擎隐蔽重定向惩罚并破坏无障碍体验，请改用 HTTP 301/308。`,
+        });
+      } else if (mr.delaySec > 0) {
+        score -= 8;
+        issues.push({
+          id: "delayed-meta-refresh",
+          severity: "warning",
+          category: "redirects",
+          titleEn: `Delayed Meta Refresh Detected (${mr.delaySec}s)`,
+          titleZh: `页面包含延迟 Meta Refresh 指令（${mr.delaySec} 秒）`,
+          detailEn: `Found <meta http-equiv="refresh" content="${mr.raw}">. Search engines treat delayed meta refreshes as temporary redirects or ignore them; use server-side HTTP 301/308.`,
+          detailZh: `检出 <meta http-equiv="refresh" content="${mr.raw}">。搜索引擎通常将延迟 Meta Refresh 视为临时跳转或忽略，建议改为服务端 301/308。`,
+        });
+      } else if (mr.targetUrl && !issues.some((i) => i.id.startsWith("client-redirect-"))) {
+        score -= 6;
+        issues.push({
+          id: "instant-meta-refresh",
+          severity: "warning",
+          category: "redirects",
+          titleEn: "Client-Side Meta Refresh Redirect (0s)",
+          titleZh: "检出 0 秒客户端 Meta Refresh 跳转标签",
+          detailEn: `Found <meta http-equiv="refresh" content="${mr.raw}">. Replace with server-side HTTP 301/308 for instant crawler & AI bot consolidation.`,
+          detailZh: `检出 <meta http-equiv="refresh" content="${mr.raw}">，建议改为服务端 HTTP 301/308 重定向。`,
+        });
+      }
+    }
+
+    // 4b. Merged Hreflang (HTML <link> + HTTP Link header) multilingual cluster checks
+    const mergedHreflangs = getMergedHreflangs(session, snapshot);
+    if (mergedHreflangs.length > 0) {
+      const effectiveCanon =
+        snapshot.canonical || extractCanonicalFromLinkHeader(finalHop?.importantHeaders["link"]);
+      const hlAudit = auditHreflangCluster({
+        hreflangs: mergedHreflangs,
+        pageUrl: snapshot.url,
+        canonicalUrl: effectiveCanon,
+      });
+
+      if (!hlAudit.hasSelfReference) {
+        score -= 8;
+        issues.push({
+          id: "hreflang-missing-self-ref",
+          severity: "warning",
+          category: "onpage",
+          titleEn: "Missing Self-Referencing Hreflang Alternate",
+          titleZh: "Hreflang 多语言矩阵缺失当前页自引用条目",
+          detailEn: `Page declares ${mergedHreflangs.length} hreflang alternate(s) without including its own canonical/current URL (${hlAudit.expectedSelfUrl}). Search engines may ignore the entire hreflang cluster.`,
+          detailZh: `当前页面声明了 ${mergedHreflangs.length} 条 hreflang，但未包含指向自身规范 URL（${hlAudit.expectedSelfUrl}）的自引用条目，可能导致整组多语言互指失效。`,
+        });
+      }
+
+      if (hlAudit.conflictingCodes.length > 0) {
+        score -= 12;
+        const summary = hlAudit.conflictingCodes
+          .map((c) => `${c.code} → ${c.urls.length} URLs`)
+          .join(", ");
+        issues.push({
+          id: "hreflang-conflicting-duplicates",
+          severity: "critical",
+          category: "onpage",
+          titleEn: `Duplicate / Conflicting Hreflang Codes (${hlAudit.conflictingCodes.map((c) => c.code).join(", ")})`,
+          titleZh: `Hreflang 语言代码重复且指向冲突 URL（${hlAudit.conflictingCodes.map((c) => c.code).join(", ")}）`,
+          detailEn: `Conflicting targets for identical hreflang code (${summary}). Each language-region code must resolve to exactly one canonical URL.`,
+          detailZh: `同一 hreflang 代码指向了多个不同的 URL（${summary}），搜索引擎将丢弃冲突的多语言信号。`,
+        });
+      }
+
+      if (hlAudit.invalidCodes.length > 0) {
+        score -= 6;
+        issues.push({
+          id: "hreflang-invalid-code",
+          severity: "warning",
+          category: "onpage",
+          titleEn: `Invalid Hreflang ISO Code(s): ${hlAudit.invalidCodes.join(", ")}`,
+          titleZh: `非标准 Hreflang 语言/地区代码：${hlAudit.invalidCodes.join(", ")}`,
+          detailEn: "Use valid ISO 639-1 language + optional ISO 3166-1 alpha-2 region codes separated by hyphens (e.g. en-US, zh-Hans-CN, x-default).",
+          detailZh: "请使用连字符分隔的标准 ISO 639-1 语言与 ISO 3166-1 地区代码（如 en-US、zh-CN、x-default，切勿使用下划线）。",
+        });
+      }
+    }
     if (!snapshot.title) {
       score -= 18;
       issues.push({

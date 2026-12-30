@@ -19,6 +19,7 @@ function makeHydratedSnapshot(overrides: Partial<DomSeoSnapshot> = {}): DomSeoSn
     canonicalCount: 1,
     metaRobots: "index, follow",
     metaGooglebot: "",
+    metaRefresh: null,
     viewport: "width=device-width, initial-scale=1",
     charset: "UTF-8",
     lang: "en",

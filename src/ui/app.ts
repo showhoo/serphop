@@ -4,8 +4,14 @@
  * - Coordinates live tab session, DOM extraction, SSR vs CSR diff, and 2026 GEO/Schema analyzers
  * - Zero `innerHTML` — 100% rendered via `src/shared/dom-safe.ts`
  */
-import { detectHeaderConflicts } from "../analyzers/header-conflicts.js";
-import { validateLlmsDocument } from "../analyzers/llms-validator.js";
+import {
+  detectHeaderConflicts,
+  getAuthoritativeHttpHop,
+} from "../analyzers/header-conflicts.js";
+import {
+  validateLlmsDocument,
+  validateSitemapDocument,
+} from "../analyzers/llms-validator.js";
 import {
   buildCurlSnippet,
   exportCsvHeadings,
@@ -90,15 +96,46 @@ const state: AppState = {
 };
 
 let statusClearTimer: ReturnType<typeof setTimeout> | null = null;
+let lastStatusAnnounced = "";
+let currentAuditGen = 0;
+let currentSsrGen = 0;
+let activeBrokenLinkAbort: AbortController | null = null;
 
 function showStatus(msg: string): void {
   const statusEl = document.getElementById("live-status");
   if (!statusEl) return;
-  statusEl.textContent = msg;
+  let announced = msg;
+  if (announced && announced === lastStatusAnnounced) {
+    announced += "\u00A0";
+  }
+  lastStatusAnnounced = announced;
+  statusEl.textContent = announced;
   if (statusClearTimer !== null) clearTimeout(statusClearTimer);
   statusClearTimer = setTimeout(() => {
     statusEl.textContent = "";
   }, 2600);
+}
+
+function cancelBrokenLinkCheck(silent = true): void {
+  if (activeBrokenLinkAbort) {
+    activeBrokenLinkAbort.abort();
+    activeBrokenLinkAbort = null;
+  }
+  if (!state.checkingBrokenLinks) return;
+
+  state.checkingBrokenLinks = false;
+  state.brokenCheckProgress = "";
+  if (state.snapshot) {
+    for (const link of state.snapshot.links) {
+      if (link.checkStatus === "checking") {
+        link.checkStatus = undefined;
+      }
+    }
+  }
+  if (!silent) {
+    showStatus(t(state.locale, "stoppedBrokenLinksToast"));
+    renderAllTabs();
+  }
 }
 
 function buildReportBundle(): FullAuditReportBundle | null {
@@ -153,6 +190,9 @@ function createUiContext(): UiActionContext {
     async onRunBrokenLinkCheck(): Promise<void> {
       await runRateLimitedBrokenLinkCheck();
     },
+    onCancelBrokenLinkCheck(): void {
+      cancelBrokenLinkCheck(false);
+    },
   };
 }
 
@@ -161,10 +201,22 @@ function syncStaticChromeLabels(): void {
   document.documentElement.lang = loc;
 
   const btnLang = document.getElementById("btn-lang");
-  if (btnLang) btnLang.textContent = loc === "zh-CN" ? "EN" : "中文";
+  if (btnLang) {
+    btnLang.textContent = loc === "zh-CN" ? "EN" : "中文";
+    btnLang.title = t(loc, "switchLangTitle");
+  }
 
   const btnExport = document.getElementById("btn-open-export");
   if (btnExport) btnExport.textContent = t(loc, "exportBtn");
+
+  const dialogTitle = document.getElementById("export-dialog-title");
+  if (dialogTitle) dialogTitle.textContent = t(loc, "exportDialogTitle");
+
+  const btnCloseExport = document.getElementById("btn-close-export");
+  if (btnCloseExport) btnCloseExport.setAttribute("aria-label", t(loc, "closeBtn"));
+
+  const tablist = document.getElementById("main-tablist");
+  if (tablist) tablist.setAttribute("aria-label", t(loc, "auditSectionsAria"));
 
   const btnPin = document.getElementById("btn-pin-sidebar");
   if (btnPin) {
@@ -331,7 +383,7 @@ function setupExportDialog(): void {
       return;
     }
 
-    const mdReport = exportMarkdownReport(bundle);
+    const mdReport = exportMarkdownReport(bundle, loc);
     const jsonReport = exportJsonReport(bundle);
     const curlSnippet = buildCurlSnippet(state.session?.initialUrl || state.activeUrl);
 
@@ -478,12 +530,16 @@ function updateTopSummaryBar(): void {
           h.kind === "meta_refresh" ||
           h.kind === "js_redirect"
       );
-      const last = hops[hops.length - 1]!;
-      const finalCode = last.statusCode || 200;
+      const authHop = getAuthoritativeHttpHop(state.session);
+      const isNetError = authHop?.kind === "error";
+      const finalCode = isNetError ? 0 : authHop?.statusCode || 200;
+      const finalLabel = isNetError ? "ERR" : String(finalCode);
 
       if (redirects.length === 0) {
-        netPill.textContent = `${finalCode} · ${state.session?.totalLatencyMs ?? 0}ms`;
-        netPill.className = finalCode >= 400 ? "pill pill-crit" : "pill pill-ok";
+        const spaNote =
+          (state.session?.spaNavCount ?? 0) > 0 ? ` · SPA×${state.session!.spaNavCount}` : "";
+        netPill.textContent = `${finalLabel} · ${state.session?.totalLatencyMs ?? 0}ms${spaNote}`;
+        netPill.className = isNetError || finalCode >= 400 ? "pill pill-crit" : "pill pill-ok";
       } else {
         const first = redirects[0]!;
         const firstLabel =
@@ -492,9 +548,9 @@ function updateTopSummaryBar(): void {
             : first.kind === "js_redirect"
               ? "JS"
               : String(first.statusCode);
-        netPill.textContent = `${firstLabel}→${finalCode} · ${redirects.length} hop${redirects.length > 1 ? "s" : ""} · ${state.session?.totalLatencyMs ?? 0}ms`;
+        netPill.textContent = `${firstLabel}→${finalLabel} · ${redirects.length} hop${redirects.length > 1 ? "s" : ""} · ${state.session?.totalLatencyMs ?? 0}ms`;
         netPill.className =
-          finalCode >= 400
+          isNetError || finalCode >= 400
             ? "pill pill-crit"
             : redirects.length >= 2
               ? "pill pill-warn"
@@ -654,7 +710,7 @@ async function ensureContentProbeAndExtract(tabId: number): Promise<DomSeoSnapsh
 function recomputeDerivedScores(geoBundle: GeoResourceBundle | null): void {
   state.headerIssues = detectHeaderConflicts(state.session, state.snapshot);
 
-  const finalHop = state.session?.hops[state.session.hops.length - 1];
+  const finalHop = getAuthoritativeHttpHop(state.session);
   const xRobotsTag = finalHop?.importantHeaders["x-robots-tag"] ?? "";
 
   if (geoBundle) {
@@ -674,6 +730,7 @@ function recomputeDerivedScores(geoBundle: GeoResourceBundle | null): void {
       httpStatus: geoBundle.llmsTxt.status,
       contentType: geoBundle.llmsTxt.contentType,
       body: geoBundle.llmsTxt.body,
+      truncatedBytes: geoBundle.llmsTxt.truncatedBytes,
     });
 
     const llmsFullTxt = validateLlmsDocument({
@@ -682,13 +739,26 @@ function recomputeDerivedScores(geoBundle: GeoResourceBundle | null): void {
       httpStatus: geoBundle.llmsFullTxt.status,
       contentType: geoBundle.llmsFullTxt.contentType,
       body: geoBundle.llmsFullTxt.body,
+      truncatedBytes: geoBundle.llmsFullTxt.truncatedBytes,
     });
+
+    const sitemap = geoBundle.sitemapXml
+      ? validateSitemapDocument({
+          fetchedUrl: geoBundle.sitemapXml.fetchedUrl,
+          source: geoBundle.sitemapSource ?? "default",
+          httpStatus: geoBundle.sitemapXml.status,
+          contentType: geoBundle.sitemapXml.contentType,
+          body: geoBundle.sitemapXml.body,
+          truncatedBytes: geoBundle.sitemapXml.truncatedBytes,
+        })
+      : undefined;
 
     const schema = auditJsonLdBlocks(state.snapshot?.jsonLdBlocks ?? []);
     state.geo = computeGeoAuditScore({
       robots,
       llmsTxt,
       llmsFullTxt,
+      sitemap,
       schema,
       ssrDiff: state.ssrDiff,
     });
@@ -697,6 +767,7 @@ function recomputeDerivedScores(geoBundle: GeoResourceBundle | null): void {
       robots: state.geo.robots,
       llmsTxt: state.geo.llmsTxt,
       llmsFullTxt: state.geo.llmsFullTxt,
+      sitemap: state.geo.sitemap,
       schema: state.geo.schema,
       ssrDiff: state.ssrDiff,
     });
@@ -713,11 +784,18 @@ function recomputeDerivedScores(geoBundle: GeoResourceBundle | null): void {
 
 async function refreshSsrDiffOnly(): Promise<void> {
   if (state.activeTabId === null || !isHttpUrl(state.activeUrl)) return;
+  const gen = currentAuditGen;
+  const ssrGen = ++currentSsrGen;
+  const targetTabId = state.activeTabId;
+  const mode = state.ssrMode;
+  renderAllTabs();
+
   try {
-    const res = await sendTabMessage<{ ok: boolean; ssrDiff?: SsrDiffResult }>(state.activeTabId, {
+    const res = await sendTabMessage<{ ok: boolean; ssrDiff?: SsrDiffResult }>(targetTabId, {
       type: "SERPHOP_RUN_SSR_DIFF",
-      mode: state.ssrMode,
+      mode,
     });
+    if (gen !== currentAuditGen || ssrGen !== currentSsrGen) return;
     if (res?.ok && res.ssrDiff) {
       state.ssrDiff = res.ssrDiff;
       recomputeDerivedScores(null);
@@ -731,12 +809,16 @@ async function refreshSsrDiffOnly(): Promise<void> {
 async function runRateLimitedBrokenLinkCheck(): Promise<void> {
   if (!state.snapshot || state.checkingBrokenLinks) return;
 
-  const candidates = state.snapshot.links.filter(
+  const snapshotRef = state.snapshot;
+  const gen = currentAuditGen;
+  const candidates = snapshotRef.links.filter(
     (l) => !l.isJsPseudo && isHttpUrl(l.resolvedUrl)
   );
   const uniqueUrls = Array.from(new Set(candidates.map((c) => c.resolvedUrl))).slice(0, 50);
   if (uniqueUrls.length === 0) return;
 
+  const abortController = new AbortController();
+  activeBrokenLinkAbort = abortController;
   state.checkingBrokenLinks = true;
   state.brokenCheckProgress = `(0/${uniqueUrls.length})`;
   for (const link of candidates) {
@@ -748,6 +830,8 @@ async function runRateLimitedBrokenLinkCheck(): Promise<void> {
 
   let completed = 0;
   for (const targetUrl of uniqueUrls) {
+    if (abortController.signal.aborted || gen !== currentAuditGen) break;
+
     const started = Date.now();
     let statusResult: number | "error" = "error";
     try {
@@ -765,7 +849,9 @@ async function runRateLimitedBrokenLinkCheck(): Promise<void> {
       statusResult = "error";
     }
 
-    for (const link of state.snapshot.links) {
+    if (abortController.signal.aborted || gen !== currentAuditGen) break;
+
+    for (const link of snapshotRef.links) {
       if (link.resolvedUrl === targetUrl) {
         link.checkStatus = statusResult;
       }
@@ -778,7 +864,7 @@ async function runRateLimitedBrokenLinkCheck(): Promise<void> {
       renderContentOutlineTab(
         pOutline,
         {
-          snapshot: state.snapshot,
+          snapshot: snapshotRef,
           checkingBrokenLinks: true,
           brokenCheckProgress: state.brokenCheckProgress,
         },
@@ -786,22 +872,50 @@ async function runRateLimitedBrokenLinkCheck(): Promise<void> {
       );
     }
 
-    // Rate-limit strictly to 5 req/s (200ms spacing between requests)
+    // Rate-limit strictly to 5 req/s (200ms spacing between requests), abortable immediately
     const elapsed = Date.now() - started;
     if (elapsed < BROKEN_LINK_INTERVAL_MS && completed < uniqueUrls.length) {
-      await new Promise((resolve) => setTimeout(resolve, BROKEN_LINK_INTERVAL_MS - elapsed));
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, BROKEN_LINK_INTERVAL_MS - elapsed);
+        abortController.signal.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true }
+        );
+      });
     }
   }
 
-  state.checkingBrokenLinks = false;
-  state.brokenCheckProgress = "";
-  renderAllTabs();
+  for (const link of snapshotRef.links) {
+    if (link.checkStatus === "checking") {
+      link.checkStatus = undefined;
+    }
+  }
+  if (activeBrokenLinkAbort === abortController) {
+    activeBrokenLinkAbort = null;
+  }
+  if (gen === currentAuditGen && state.checkingBrokenLinks) {
+    state.checkingBrokenLinks = false;
+    state.brokenCheckProgress = "";
+    renderAllTabs();
+  }
 }
 
-async function runFullAudit(): Promise<void> {
+async function runFullAudit(options?: {
+  forceCancelLinks?: boolean;
+  preserveActiveLinkScanOnSamePage?: boolean;
+}): Promise<void> {
   const api = getRawExtensionApi();
   if (!api?.tabs?.query) return;
 
+  if (options?.forceCancelLinks) {
+    cancelBrokenLinkCheck(true);
+  }
+
+  const peekGen = currentAuditGen;
   const tabs = (await api.tabs.query({ active: true, currentWindow: true })) as Array<{
     id?: number;
     windowId?: number;
@@ -810,17 +924,34 @@ async function runFullAudit(): Promise<void> {
   const activeTab = tabs[0];
   if (!activeTab || typeof activeTab.id !== "number") return;
 
+  const tabUrl = activeTab.url ?? "";
+  const isSamePage = activeTab.id === state.activeTabId && tabUrl === state.activeUrl;
+
+  // When returning window focus to the exact same page while a broken-link check is running, don't interrupt it
+  if (options?.preserveActiveLinkScanOnSamePage && isSamePage && state.checkingBrokenLinks) {
+    return;
+  }
+
+  // If another runFullAudit already started while we awaited tabs.query, yield to the newer generation
+  if (peekGen !== currentAuditGen) return;
+
+  const gen = ++currentAuditGen;
+  const ssrGen = ++currentSsrGen;
+
+  if (!isSamePage || options?.forceCancelLinks) {
+    cancelBrokenLinkCheck(true);
+  }
+
   state.activeTabId = activeTab.id;
   if (typeof activeTab.windowId === "number") {
     state.cachedWindowId = activeTab.windowId;
     const btnPin = document.getElementById("btn-pin-sidebar") as HTMLButtonElement | null;
     if (btnPin) btnPin.disabled = false;
   }
-
-  const tabUrl = activeTab.url ?? "";
   state.activeUrl = tabUrl;
 
   if (!isHttpUrl(tabUrl)) {
+    cancelBrokenLinkCheck(true);
     state.session = null;
     state.snapshot = null;
     state.ssrDiff = null;
@@ -831,13 +962,21 @@ async function runFullAudit(): Promise<void> {
     return;
   }
 
+  if (!isSamePage) {
+    state.ssrDiff = null;
+    state.geo = null;
+  }
+
+  const targetTabId = activeTab.id;
   const [sessionRes, snapshot] = await Promise.all([
     sendRuntimeMessage<{ ok: boolean; session: TabHopSession | null }>({
       type: "SERPHOP_GET_TAB_SESSION",
-      tabId: activeTab.id,
+      tabId: targetTabId,
     }).catch(() => ({ ok: false, session: null })),
-    ensureContentProbeAndExtract(activeTab.id),
+    ensureContentProbeAndExtract(targetTabId),
   ]);
+
+  if (gen !== currentAuditGen) return;
 
   state.session = sessionRes.session ?? null;
   state.snapshot = snapshot;
@@ -848,7 +987,7 @@ async function runFullAudit(): Promise<void> {
 
   // Fetch SSR vs CSR semantic diff & 2026 GEO resources in parallel
   const [ssrRes, geoRes] = await Promise.all([
-    sendTabMessage<{ ok: boolean; ssrDiff?: SsrDiffResult }>(activeTab.id, {
+    sendTabMessage<{ ok: boolean; ssrDiff?: SsrDiffResult }>(targetTabId, {
       type: "SERPHOP_RUN_SSR_DIFF",
       mode: state.ssrMode,
     }).catch(() => ({ ok: false, ssrDiff: undefined })),
@@ -858,7 +997,11 @@ async function runFullAudit(): Promise<void> {
     }).catch(() => ({ ok: false, bundle: undefined })),
   ]);
 
-  state.ssrDiff = ssrRes.ssrDiff ?? null;
+  if (gen !== currentAuditGen) return;
+
+  if (ssrGen === currentSsrGen) {
+    state.ssrDiff = ssrRes.ssrDiff ?? null;
+  }
   recomputeDerivedScores(geoRes.bundle ?? null);
   renderAllTabs();
 }
@@ -896,10 +1039,10 @@ async function initApp(): Promise<void> {
 
   const btnRescan = document.getElementById("btn-rescan");
   btnRescan?.addEventListener("click", () => {
-    void runFullAudit();
+    void runFullAudit({ forceCancelLinks: true });
   });
 
-  // 4. Live updates on SPA navigation or active tab switch (especially in persistent Sidebar)
+  // 4. Live updates on SPA navigation or active tab/window switch (especially in persistent Sidebar)
   const api = getRawExtensionApi();
   if (api?.runtime?.onMessage) {
     api.runtime.onMessage.addListener((msg: AnyApi) => {
@@ -909,13 +1052,24 @@ async function initApp(): Promise<void> {
     });
   }
 
-  if (document.body.dataset.view === "panel" && api?.tabs) {
-    api.tabs.onActivated?.addListener(() => {
-      void runFullAudit();
+  if (document.body.dataset.view === "panel") {
+    api?.tabs?.onActivated?.addListener(() => {
+      void runFullAudit({ forceCancelLinks: true });
     });
-    api.tabs.onUpdated?.addListener((tabId: number, changeInfo: { status?: string }) => {
-      if (tabId === state.activeTabId && changeInfo.status === "complete") {
-        void runFullAudit();
+    api?.tabs?.onUpdated?.addListener(
+      (tabId: number, changeInfo: { status?: string; url?: string }) => {
+        if (
+          tabId === state.activeTabId &&
+          (changeInfo.status === "complete" || typeof changeInfo.url === "string")
+        ) {
+          void runFullAudit({ forceCancelLinks: typeof changeInfo.url === "string" });
+        }
+      }
+    );
+    api?.windows?.onFocusChanged?.addListener((windowId: number) => {
+      const noneId = api?.windows?.WINDOW_ID_NONE ?? -1;
+      if (typeof windowId === "number" && windowId !== noneId) {
+        void runFullAudit({ preserveActiveLinkScanOnSamePage: true });
       }
     });
   }

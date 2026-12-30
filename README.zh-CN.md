@@ -39,14 +39,14 @@
   - **8 类实时 AI 检索与引用爬虫（建议 ALLOW）**：`OAI-SearchBot`、`ChatGPT-User`、`PerplexityBot`、`Perplexity-User`、`Claude-SearchBot`、`Claude-User`、`Googlebot`、`Bingbot`
   - **6 类大模型预训练语料爬虫（按版权策略自主控制）**：`GPTBot`、`ClaudeBot`、`Google-Extended`、`CCBot`、`Applebot-Extended`、`Bytespider`
   - **页级 AI 控制指令**：`noai`、`noimageai`、`nosnippet`、`max-snippet:0`
-- **`/llms.txt` 与 `/llms-full.txt` 防软 404 真伪校验**：自动拦截返回 HTTP 200 `text/html`（`<!DOCTYPE html>`）的 SPA 软 404 假阳性，提取 `# 一级标题`、摘要与收录链接数。
+- **`/llms.txt`、`/llms-full.txt` 与 `Sitemap.xml` 防软 404 真伪校验**：基于 2 MB 流式内存上限安全探测，自动拦截返回 HTTP 200 `text/html`（`<!DOCTYPE html>`）的 SPA 软 404 假阳性，校验 `<urlset>` / `<sitemapindex>` 站点地图结构并提取 `/llms.txt` 一级标题、摘要与收录链接数。
 - **Schema.org JSON-LD `@graph` 深度审计**：展平嵌套 `@graph`，精确到行号/列号定位 JSON 语法错误，并审计 `Organization`/`Person`/`Article`/`FAQPage` 核心字段完整度及 `sameAs` 权威知识图谱锚点。
 
 ### 4. 页内 SEO、实时 CWV 节点定位与一键导出诊断工单
-- **标题/描述像素截断尺**：基于 Canvas 2D 测量像素宽度（桌面 `600px` / 移动 `540px` 预警）。
+- **标题/描述像素截断尺与 Hreflang 多语言矩阵审计**：基于 Canvas 2D 测量像素宽度（桌面 `600px` / 移动 `540px` 预警）并支持一键复制，合并审计 HTML `<link>` 与 RFC 8288 HTTP `Link` 响应头中的 `hreflang`（精准告警缺失当前页自引用与同语种多 URL 冲突）。
 - **实时 Core Web Vitals（`TTFB` / `LCP` / `CLS` / `INP`）**：支持一键在原网页滚动并高亮触发 LCP 或 CLS 位移的具体 DOM 元素。
-- **大纲、死链抽检与社交卡片预览**：`H1–H6` 跳级告警（如 `H1 → H3`）、5 req/s 限流页内死链抽检、Open Graph 与 X Card 真实视觉预览（`referrerPolicy="no-referrer"` 隐私保护）及首屏大图误加 `loading="lazy"` 告警。
-- **零额外权限一键导出**：无需 `downloads` 权限，支持一键复制或下载 **Markdown 诊断工单**、**JSON 完整快照**、**CSV 明细表** 及 `curl -IL` 复现命令，并支持中英文界面（`EN / 中文`）即时切换与侧边栏常驻固定。
+- **大纲、死链抽检与社交卡片预览**：`H1–H6` 跳级告警（如 `H1 → H3`）、响应头与页内链接即时关键词检索、可随时停止的 5 req/s 限流页内死链抽检、Open Graph 与 X Card 真实视觉预览（`referrerPolicy="no-referrer"` 隐私保护）及首屏大图误加 `loading="lazy"` 告警。
+- **零额外权限中英双语导出**：无需 `downloads` 权限，支持按当前界面语言一键复制或下载中/英文 **Markdown 诊断工单**、**JSON 完整快照**、**CSV 明细表** 及 `curl -IL` 复现命令，并支持侧边栏常驻固定。
 
 ---
 

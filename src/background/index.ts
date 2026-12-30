@@ -140,7 +140,11 @@ function registerTopLevelListeners(): void {
       case "SERPHOP_HTML_INDEXABILITY": {
         const targetTabId = typeof message.tabId === "number" ? message.tabId : senderTabId;
         if (targetTabId >= 0) {
-          await hopTracer.handleHtmlIndexability(targetTabId, Boolean(message.htmlNoindex));
+          await hopTracer.handleHtmlIndexability(
+            targetTabId,
+            Boolean(message.htmlNoindex),
+            Boolean(message.fromSpa)
+          );
         }
         return { ok: true };
       }

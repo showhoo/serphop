@@ -1,7 +1,8 @@
 /**
- * `/llms.txt` & `/llms-full.txt` specification validator with strict SPA HTML Soft-404 rejection.
+ * `/llms.txt`, `/llms-full.txt` & Primary `sitemap.xml` specification validators
+ * with strict SPA HTML Soft-404 rejection.
  */
-import type { LlmsValidationResult } from "../shared/types.js";
+import type { LlmsValidationResult, SitemapValidationResult } from "../shared/types.js";
 
 const HTML_SHELL_PATTERN =
   /^\s*(?:<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]|<meta[\s>]|<script[\s>])/i;
@@ -12,8 +13,9 @@ export function validateLlmsDocument(params: {
   httpStatus: number;
   contentType: string;
   body: string;
+  truncatedBytes?: boolean;
 }): LlmsValidationResult {
-  const { kind, fetchedUrl, httpStatus, contentType, body } = params;
+  const { kind, fetchedUrl, httpStatus, contentType, body, truncatedBytes } = params;
   const normalizedCt = (contentType || "").toLowerCase();
   const cleanedBody = (body || "").replace(/^\uFEFF/, "");
   const byteSize = new TextEncoder().encode(cleanedBody).length;
@@ -129,6 +131,9 @@ export function validateLlmsDocument(params: {
   const mdLinks = trimmed.match(/\[[^\]]+\]\((?:https?:\/\/|\/)[^)\s]+\)/g);
   const markdownLinkCount = mdLinks ? mdLinks.length : 0;
 
+  const capSuffixEn = truncatedBytes ? ", 2MB stream cap" : "";
+  const capSuffixZh = truncatedBytes ? "，已按 2MB 流式上限截断" : "";
+
   return {
     kind,
     fetchedUrl,
@@ -140,7 +145,166 @@ export function validateLlmsDocument(params: {
     sectionCount,
     markdownLinkCount,
     byteSize,
-    reasonEn: `Valid Markdown (${markdownLinkCount} links, ${sectionCount} sections, ${byteSize} B)`,
-    reasonZh: `合规 Markdown（收录 ${markdownLinkCount} 条链接，${sectionCount} 个章节，${byteSize} 字节）`,
+    reasonEn: `Valid Markdown (${markdownLinkCount} links, ${sectionCount} sections, ${byteSize} B${capSuffixEn})`,
+    reasonZh: `合规 Markdown（收录 ${markdownLinkCount} 条链接，${sectionCount} 个章节，${byteSize} 字节${capSuffixZh}）`,
+  };
+}
+
+/**
+ * Validates XML Sitemap (`<urlset>` or `<sitemapindex>`) while rejecting SPA HTML Soft-404 pages.
+ */
+export function validateSitemapDocument(params: {
+  fetchedUrl: string;
+  source: "robots.txt" | "default";
+  httpStatus: number;
+  contentType: string;
+  body: string;
+  truncatedBytes?: boolean;
+}): SitemapValidationResult {
+  const { fetchedUrl, source, httpStatus, contentType, body, truncatedBytes } = params;
+  const normalizedCt = (contentType || "").toLowerCase();
+  const cleanedBody = (body || "").replace(/^\uFEFF/, "");
+  const byteSize = new TextEncoder().encode(cleanedBody).length;
+  const srcNoteEn = source === "robots.txt" ? "declared in robots.txt" : "default /sitemap.xml";
+  const srcNoteZh = source === "robots.txt" ? "robots.txt 声明" : "默认 /sitemap.xml";
+
+  if (httpStatus === 404 || httpStatus === 410) {
+    return {
+      fetchedUrl,
+      source,
+      httpStatus,
+      contentType,
+      status: "MISSING",
+      urlCount: 0,
+      childSitemapCount: 0,
+      byteSize: 0,
+      truncatedBytes,
+      reasonEn: `Sitemap not found (HTTP ${httpStatus}, ${srcNoteEn})`,
+      reasonZh: `未找到 Sitemap 站点地图（HTTP ${httpStatus}，${srcNoteZh}）`,
+    };
+  }
+
+  if (httpStatus !== 200) {
+    return {
+      fetchedUrl,
+      source,
+      httpStatus,
+      contentType,
+      status: "HTTP_ERROR",
+      urlCount: 0,
+      childSitemapCount: 0,
+      byteSize,
+      truncatedBytes,
+      reasonEn: `Sitemap probe failed with HTTP ${httpStatus || "network error"} (${srcNoteEn})`,
+      reasonZh: `Sitemap 请求异常，HTTP 状态码 ${httpStatus || "网络错误"}（${srcNoteZh}）`,
+    };
+  }
+
+  if (
+    normalizedCt.includes("text/html") ||
+    normalizedCt.includes("application/xhtml+xml") ||
+    HTML_SHELL_PATTERN.test(cleanedBody)
+  ) {
+    return {
+      fetchedUrl,
+      source,
+      httpStatus,
+      contentType,
+      status: "INVALID_SOFT_404",
+      urlCount: 0,
+      childSitemapCount: 0,
+      byteSize,
+      truncatedBytes,
+      reasonEn: `SPA Soft-404 detected: HTTP 200 returned HTML shell instead of XML Sitemap`,
+      reasonZh: `检出 SPA 软 404 假阳性：HTTP 200 返回了 HTML 网页壳而非 XML Sitemap`,
+    };
+  }
+
+  // Strip XML prolog, processing instructions (e.g. xml-stylesheet), and XML comments to inspect root element
+  const xmlStripped = cleanedBody
+    .replace(/^\s*(?:<\?[\s\S]*?\?>\s*|<!--[\s\S]*?-->\s*)*/g, "")
+    .trimStart();
+
+  const capNoteEn = truncatedBytes ? "+ (2MB stream sample)" : "";
+  const capNoteZh = truncatedBytes ? "+（2MB 流式采样）" : "";
+
+  if (/^<(?:[a-z0-9_-]+:)?urlset\b/i.test(xmlStripped)) {
+    if (!truncatedBytes && !/<\/(?:[a-z0-9_-]+:)?urlset\s*>/i.test(cleanedBody)) {
+      return {
+        fetchedUrl,
+        source,
+        httpStatus,
+        contentType,
+        status: "INVALID_XML",
+        urlCount: 0,
+        childSitemapCount: 0,
+        byteSize,
+        truncatedBytes,
+        reasonEn: `Malformed XML Sitemap: unclosed <urlset> root element`,
+        reasonZh: `Sitemap XML 结构损坏：缺少闭合的 </urlset> 根节点`,
+      };
+    }
+    const urlMatches = cleanedBody.match(/<(?:[a-z0-9_-]+:)?url(?:\s|>)/gi);
+    const urlCount = urlMatches ? urlMatches.length : 0;
+    return {
+      fetchedUrl,
+      source,
+      httpStatus,
+      contentType,
+      status: "VALID_URLSET",
+      urlCount,
+      childSitemapCount: 0,
+      byteSize,
+      truncatedBytes,
+      reasonEn: `Valid XML <urlset> (${urlCount}${capNoteEn} URLs, ${srcNoteEn})`,
+      reasonZh: `合规 XML <urlset>（收录 ${urlCount}${capNoteZh} 条 URL，${srcNoteZh}）`,
+    };
+  }
+
+  if (/^<(?:[a-z0-9_-]+:)?sitemapindex\b/i.test(xmlStripped)) {
+    if (!truncatedBytes && !/<\/(?:[a-z0-9_-]+:)?sitemapindex\s*>/i.test(cleanedBody)) {
+      return {
+        fetchedUrl,
+        source,
+        httpStatus,
+        contentType,
+        status: "INVALID_XML",
+        urlCount: 0,
+        childSitemapCount: 0,
+        byteSize,
+        truncatedBytes,
+        reasonEn: `Malformed XML Sitemap Index: unclosed <sitemapindex> root element`,
+        reasonZh: `Sitemap 索引结构损坏：缺少闭合的 </sitemapindex> 根节点`,
+      };
+    }
+    const smMatches = cleanedBody.match(/<(?:[a-z0-9_-]+:)?sitemap(?:\s|>)/gi);
+    const childSitemapCount = smMatches ? smMatches.length : 0;
+    return {
+      fetchedUrl,
+      source,
+      httpStatus,
+      contentType,
+      status: "VALID_INDEX",
+      urlCount: 0,
+      childSitemapCount,
+      byteSize,
+      truncatedBytes,
+      reasonEn: `Valid XML <sitemapindex> (${childSitemapCount}${capNoteEn} child sitemaps, ${srcNoteEn})`,
+      reasonZh: `合规 XML <sitemapindex> 索引（包含 ${childSitemapCount}${capNoteZh} 个子站点地图，${srcNoteZh}）`,
+    };
+  }
+
+  return {
+    fetchedUrl,
+    source,
+    httpStatus,
+    contentType,
+    status: "INVALID_XML",
+    urlCount: 0,
+    childSitemapCount: 0,
+    byteSize,
+    truncatedBytes,
+    reasonEn: `Invalid Sitemap format: expected XML <urlset> or <sitemapindex> root tag`,
+    reasonZh: `非标准 Sitemap 格式：根节点缺少 XML <urlset> 或 <sitemapindex>`,
   };
 }

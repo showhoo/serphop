@@ -8,6 +8,7 @@ import type {
   HreflangItem,
   ImageItem,
   LinkItem,
+  MetaRefreshInfo,
   SocialTags,
 } from "../shared/types.js";
 import { buildUniqueSelector } from "./element-highlighter.js";
@@ -19,6 +20,34 @@ export function isValidHreflangCode(rawCode: string): boolean {
   if (!code) return false;
   if (code.toLowerCase() === "x-default") return true;
   return HREFLANG_ISO_RE.test(code);
+}
+
+export function parseMetaRefreshContent(
+  rawContent: string,
+  baseUrl: string
+): { delaySec: number; targetUrl?: string } | null {
+  const trimmed = rawContent.trim();
+  if (!trimmed) return null;
+  const match = trimmed.match(/^(\d+(?:\.\d+)?)\s*(?:[;,]\s*url\s*=\s*(.+))?$/i);
+  if (!match) return null;
+  const delaySec = Number(match[1]);
+  if (!Number.isFinite(delaySec)) return null;
+
+  let rawTarget = (match[2] ?? "").trim();
+  if (
+    (rawTarget.startsWith("'") && rawTarget.endsWith("'")) ||
+    (rawTarget.startsWith('"') && rawTarget.endsWith('"'))
+  ) {
+    rawTarget = rawTarget.slice(1, -1).trim();
+  }
+  if (!rawTarget) {
+    return { delaySec };
+  }
+  try {
+    return { delaySec, targetUrl: new URL(rawTarget, baseUrl).href };
+  } catch {
+    return { delaySec, targetUrl: rawTarget };
+  }
 }
 
 /**
@@ -192,6 +221,20 @@ export function extractDomSeoSnapshot(
 
   const metaRobots = getMetaContent(doc, 'meta[name="robots" i]');
   const metaGooglebot = getMetaContent(doc, 'meta[name="googlebot" i]');
+
+  const rawMetaRefresh = getMetaContent(doc, 'meta[http-equiv="refresh" i]');
+  let metaRefresh: MetaRefreshInfo | null = null;
+  if (rawMetaRefresh) {
+    const parsedRefresh = parseMetaRefreshContent(rawMetaRefresh, pageUrl);
+    if (parsedRefresh) {
+      metaRefresh = {
+        raw: rawMetaRefresh,
+        delaySec: parsedRefresh.delaySec,
+        targetUrl: parsedRefresh.targetUrl,
+      };
+    }
+  }
+
   const viewport = getMetaContent(doc, 'meta[name="viewport" i]');
   const charset =
     doc.querySelector("meta[charset]")?.getAttribute("charset")?.trim() ||
@@ -201,7 +244,9 @@ export function extractDomSeoSnapshot(
 
   // Hreflang tags
   const hreflangs: HreflangItem[] = [];
-  for (const linkEl of Array.from(doc.querySelectorAll('link[rel="alternate" i][hreflang]'))) {
+  for (const linkEl of Array.from(
+    doc.querySelectorAll('link[rel~="alternate" i][hreflang], link[rel="alternate" i][hreflang]')
+  )) {
     const code = (linkEl.getAttribute("hreflang") ?? "").trim();
     const rawHref = (linkEl.getAttribute("href") ?? "").trim();
     let resolvedHref = rawHref;
@@ -466,6 +511,7 @@ export function extractDomSeoSnapshot(
     canonicalCount: canonicalNodes.length,
     metaRobots,
     metaGooglebot,
+    metaRefresh,
     viewport,
     charset,
     lang,

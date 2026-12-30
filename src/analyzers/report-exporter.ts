@@ -2,7 +2,13 @@
  * Diagnostic Report & Repro Exporters (Markdown Ticket, JSON Snapshot, CSV Tables, safe `curl -IL`).
  * Neutralizes untrusted HTML/Markdown/CSV/Shell payloads from audited webpages.
  */
-import type { FullAuditReportBundle, HeadingItem, LinkItem, RedirectHop } from "../shared/types.js";
+import type {
+  FullAuditReportBundle,
+  HeadingItem,
+  LinkItem,
+  RedirectHop,
+  UiLocale,
+} from "../shared/types.js";
 
 /**
  * Neutralizes HTML tags, Markdown table pipes, and line breaks for safe Markdown table cells.
@@ -41,46 +47,96 @@ export function buildCurlSnippet(targetUrl: string): string {
   return `curl -IL --max-redirs 20 '${safeSingleQuoted}'`;
 }
 
-export function exportMarkdownReport(bundle: FullAuditReportBundle): string {
+export function exportMarkdownReport(
+  bundle: FullAuditReportBundle,
+  locale: UiLocale = "en"
+): string {
+  const isZh = locale === "zh-CN";
   const lines: string[] = [];
-  lines.push(`# SerpHop Technical SEO, Redirect & 2026 GEO Diagnostic Report`);
+
+  lines.push(
+    isZh
+      ? `# SerpHop 搜跃 技术 SEO、跳转链与 2026 GEO 诊断报告`
+      : `# SerpHop Technical SEO, Redirect & 2026 GEO Diagnostic Report`
+  );
   lines.push("");
-  lines.push(`- **Target URL**: \`${bundle.url.replace(/`/g, "%60")}\``);
-  lines.push(`- **Generated At**: ${bundle.generatedAt}`);
-  lines.push(`- **SEO Health Score**: **${bundle.health.score}/100 (${bundle.health.grade})** — ${escapeMarkdownCell(bundle.health.indexabilityReasonEn)}`);
+  lines.push(
+    isZh
+      ? `- **检测 URL**: \`${bundle.url.replace(/`/g, "%60")}\``
+      : `- **Target URL**: \`${bundle.url.replace(/`/g, "%60")}\``
+  );
+  lines.push(
+    isZh
+      ? `- **生成时间**: ${bundle.generatedAt}`
+      : `- **Generated At**: ${bundle.generatedAt}`
+  );
+  const indexReason = isZh
+    ? bundle.health.indexabilityReasonZh
+    : bundle.health.indexabilityReasonEn;
+  lines.push(
+    isZh
+      ? `- **SEO 健康分**: **${bundle.health.score}/100 (${bundle.health.grade})** — ${escapeMarkdownCell(indexReason)}`
+      : `- **SEO Health Score**: **${bundle.health.score}/100 (${bundle.health.grade})** — ${escapeMarkdownCell(indexReason)}`
+  );
   if (bundle.geo) {
-    lines.push(`- **2026 GEO Readiness**: **${bundle.geo.score}/100 (${bundle.geo.grade})**`);
+    lines.push(
+      isZh
+        ? `- **2026 GEO 就绪分**: **${bundle.geo.score}/100 (${bundle.geo.grade})**`
+        : `- **2026 GEO Readiness**: **${bundle.geo.score}/100 (${bundle.geo.grade})**`
+    );
   }
   if (bundle.ssrDiff && !bundle.ssrDiff.error) {
-    lines.push(`- **CSR Reliance Ratio**: **${bundle.ssrDiff.csrReliancePct}%** (SSR ${bundle.ssrDiff.ssrWordCount} words vs CSR ${bundle.ssrDiff.csrWordCount} words)`);
+    lines.push(
+      isZh
+        ? `- **CSR 客户端渲染依赖率**: **${bundle.ssrDiff.csrReliancePct}%**（SSR ${bundle.ssrDiff.ssrWordCount} 词 vs CSR ${bundle.ssrDiff.csrWordCount} 词）`
+        : `- **CSR Reliance Ratio**: **${bundle.ssrDiff.csrReliancePct}%** (SSR ${bundle.ssrDiff.ssrWordCount} words vs CSR ${bundle.ssrDiff.csrWordCount} words)`
+    );
   }
   lines.push("");
 
   // 1. Priority Issues
-  lines.push(`## 1. Priority Issues (${bundle.health.issues.length})`);
+  lines.push(
+    isZh
+      ? `## 1. 高优诊断问题清单 (${bundle.health.issues.length})`
+      : `## 1. Priority Issues (${bundle.health.issues.length})`
+  );
   lines.push("");
   if (bundle.health.issues.length === 0) {
-    lines.push(`No critical or warning issues detected.`);
+    lines.push(
+      isZh ? `未检出高危或警告级技术 SEO 问题。` : `No critical or warning issues detected.`
+    );
   } else {
-    lines.push(`| Severity | Category | Diagnostic | Detail |`);
+    lines.push(
+      isZh
+        ? `| 严重级别 | 分类 | 诊断项 | 详细说明 |`
+        : `| Severity | Category | Diagnostic | Detail |`
+    );
     lines.push(`|---|---|---|---|`);
     for (const issue of bundle.health.issues) {
+      const title = isZh ? issue.titleZh : issue.titleEn;
+      const detail = isZh ? issue.detailZh : issue.detailEn;
       lines.push(
-        `| **${issue.severity.toUpperCase()}** | ${escapeMarkdownCell(issue.category)} | ${escapeMarkdownCell(issue.titleEn)} | ${escapeMarkdownCell(issue.detailEn)} |`
+        `| **${issue.severity.toUpperCase()}** | ${escapeMarkdownCell(issue.category)} | ${escapeMarkdownCell(title)} | ${escapeMarkdownCell(detail)} |`
       );
     }
   }
   lines.push("");
 
   // 2. HTTP Redirect & Navigation Chain
-  lines.push(`## 2. HTTP Redirect & Navigation Chain`);
+  lines.push(
+    isZh ? `## 2. HTTP 与客户端跳转链路` : `## 2. HTTP Redirect & Navigation Chain`
+  );
   lines.push("");
   if (bundle.session && bundle.session.hops.length > 0) {
     lines.push("```sh");
     lines.push(buildCurlSnippet(bundle.session.initialUrl || bundle.url));
     lines.push("```");
     lines.push("");
-    lines.push(`| Hop | Type | Status | URL | Latency | X-Robots-Tag / Location |`);
+    lines.push(
+      isZh
+        ? `| 跳序 | 类型 | 状态码 | URL | 耗时 | X-Robots-Tag / 目标地址 |`
+        : `| Hop | Type | Status | URL | Latency | X-Robots-Tag / Location |`
+    );
     lines.push(`|---|---|---|---|---|---|`);
     for (const hop of bundle.session.hops) {
       const statusLabel = hop.isHstsUpgrade
@@ -92,27 +148,50 @@ export function exportMarkdownReport(bundle: FullAuditReportBundle): string {
         ? `X-Robots: ${hop.importantHeaders["x-robots-tag"]}`
         : hop.targetUrl
           ? `-> ${hop.targetUrl}`
-          : "Final";
+          : isZh
+            ? "最终响应"
+            : "Final";
       lines.push(
         `| #${hop.index + 1} | ${escapeMarkdownCell(hop.kind)} | ${escapeMarkdownCell(statusLabel)} | ${escapeMarkdownCell(hop.url)} | ${hop.latencyMs}ms | ${escapeMarkdownCell(note)} |`
       );
     }
   } else {
-    lines.push(`No active HTTP hop session captured.`);
+    lines.push(
+      isZh ? `当前会话未捕获到 HTTP 跳转记录。` : `No active HTTP hop session captured.`
+    );
   }
   lines.push("");
 
   // 3. On-Page Meta & Live Core Web Vitals
   if (bundle.snapshot) {
     const s = bundle.snapshot;
-    lines.push(`## 3. On-Page Meta & Live Core Web Vitals`);
+    const missingLabel = isZh ? "(缺失)" : "(missing)";
+    const noneLabel = isZh ? "(无)" : "(none)";
+    lines.push(
+      isZh
+        ? `## 3. 页面核心 Meta 与实时核心网页指标 (CWV)`
+        : `## 3. On-Page Meta & Live Core Web Vitals`
+    );
     lines.push("");
-    lines.push(`| Field | Value | Metrics |`);
+    lines.push(isZh ? `| 字段 | 当前值 | 指标详情 |` : `| Field | Value | Metrics |`);
     lines.push(`|---|---|---|`);
-    lines.push(`| Title | ${escapeMarkdownCell(s.title || "(missing)")} | ${s.titleLength} chars / ~${s.titlePixelWidth}px |`);
-    lines.push(`| Meta Description | ${escapeMarkdownCell(s.metaDescription || "(missing)")} | ${s.metaDescriptionLength} chars / ~${s.metaDescriptionPixelWidth}px |`);
-    lines.push(`| Canonical | ${escapeMarkdownCell(s.canonical || "(missing)")} | ${s.canonicalCount} tag(s) |`);
-    lines.push(`| Meta Robots | ${escapeMarkdownCell(s.metaRobots || "(none)")} | Googlebot: ${escapeMarkdownCell(s.metaGooglebot || "(none)")} |`);
+    lines.push(
+      `| Title | ${escapeMarkdownCell(s.title || missingLabel)} | ${s.titleLength} ${isZh ? "字符" : "chars"} / ~${s.titlePixelWidth}px |`
+    );
+    lines.push(
+      `| Meta Description | ${escapeMarkdownCell(s.metaDescription || missingLabel)} | ${s.metaDescriptionLength} ${isZh ? "字符" : "chars"} / ~${s.metaDescriptionPixelWidth}px |`
+    );
+    lines.push(
+      `| Canonical | ${escapeMarkdownCell(s.canonical || missingLabel)} | ${s.canonicalCount} ${isZh ? "个标签" : "tag(s)"} |`
+    );
+    lines.push(
+      `| Meta Robots | ${escapeMarkdownCell(s.metaRobots || noneLabel)} | Googlebot: ${escapeMarkdownCell(s.metaGooglebot || noneLabel)} |`
+    );
+    if (s.metaRefresh) {
+      lines.push(
+        `| Meta Refresh | ${escapeMarkdownCell(s.metaRefresh.raw)} | ${s.metaRefresh.delaySec}s${s.metaRefresh.targetUrl ? ` -> ${escapeMarkdownCell(s.metaRefresh.targetUrl)}` : ""} |`
+      );
+    }
     lines.push(
       `| Live CWV | TTFB: ${s.cwv.ttfbMs ?? "—"}ms · LCP: ${s.cwv.lcpMs ?? "—"}ms | CLS: ${s.cwv.clsScore !== null ? s.cwv.clsScore.toFixed(3) : "—"} · INP: ${s.cwv.inpMs ?? "—"}ms |`
     );
@@ -121,9 +200,17 @@ export function exportMarkdownReport(bundle: FullAuditReportBundle): string {
 
   // 4. SSR vs CSR Semantic Diff
   if (bundle.ssrDiff && !bundle.ssrDiff.error) {
-    lines.push(`## 4. SSR Raw HTML vs Hydrated CSR DOM (${bundle.ssrDiff.mode})`);
+    lines.push(
+      isZh
+        ? `## 4. SSR 原始 HTML vs 水合后 CSR DOM 语义对比 (${bundle.ssrDiff.mode})`
+        : `## 4. SSR Raw HTML vs Hydrated CSR DOM (${bundle.ssrDiff.mode})`
+    );
     lines.push("");
-    lines.push(`| Signal | Verdict | SSR Raw HTML | Hydrated CSR DOM |`);
+    lines.push(
+      isZh
+        ? `| 核心信号 | 判定 | SSR 原始 HTML | CSR 水合后 DOM |`
+        : `| Signal | Verdict | SSR Raw HTML | Hydrated CSR DOM |`
+    );
     lines.push(`|---|---|---|---|`);
     for (const item of bundle.ssrDiff.items) {
       lines.push(
@@ -136,13 +223,34 @@ export function exportMarkdownReport(bundle: FullAuditReportBundle): string {
   // 5. 2026 AI / GEO Readiness
   if (bundle.geo) {
     const g = bundle.geo;
-    lines.push(`## 5. 2026 AI / GEO Crawler & Entity Readiness`);
+    lines.push(
+      isZh
+        ? `## 5. 2026 AI 搜索 / GEO 爬虫、Sitemap 与实体就绪度`
+        : `## 5. 2026 AI / GEO Crawler, Sitemap & Entity Readiness`
+    );
     lines.push("");
-    lines.push(`- **/llms.txt**: **${g.llmsTxt.status}** — ${escapeMarkdownCell(g.llmsTxt.reasonEn)}`);
-    lines.push(`- **/llms-full.txt**: **${g.llmsFullTxt.status}** — ${escapeMarkdownCell(g.llmsFullTxt.reasonEn)}`);
-    lines.push(`- **JSON-LD Entities**: ${g.schema.entities.length} (${escapeMarkdownCell(g.schema.allTypes.join(", ") || "none")}), Syntax Errors: ${g.schema.syntaxErrors.length}, Authority \`sameAs\`: ${g.schema.authorityDomains.length}`);
+    lines.push(
+      `- **/llms.txt**: **${g.llmsTxt.status}** — ${escapeMarkdownCell(isZh ? g.llmsTxt.reasonZh : g.llmsTxt.reasonEn)}`
+    );
+    lines.push(
+      `- **/llms-full.txt**: **${g.llmsFullTxt.status}** — ${escapeMarkdownCell(isZh ? g.llmsFullTxt.reasonZh : g.llmsFullTxt.reasonEn)}`
+    );
+    if (g.sitemap) {
+      lines.push(
+        `- **Sitemap XML** (\`${g.sitemap.fetchedUrl.replace(/`/g, "%60")}\`): **${g.sitemap.status}** — ${escapeMarkdownCell(isZh ? g.sitemap.reasonZh : g.sitemap.reasonEn)}`
+      );
+    }
+    lines.push(
+      isZh
+        ? `- **JSON-LD 结构化实体**: ${g.schema.entities.length} 个（${escapeMarkdownCell(g.schema.allTypes.join(", ") || "无")}），语法错误: ${g.schema.syntaxErrors.length}，权威 \`sameAs\` 域名: ${g.schema.authorityDomains.length}`
+        : `- **JSON-LD Entities**: ${g.schema.entities.length} (${escapeMarkdownCell(g.schema.allTypes.join(", ") || "none")}), Syntax Errors: ${g.schema.syntaxErrors.length}, Authority \`sameAs\`: ${g.schema.authorityDomains.length}`
+    );
     lines.push("");
-    lines.push(`| AI Bot | Category | Access | Matched Group | Matched Rule |`);
+    lines.push(
+      isZh
+        ? `| AI 爬虫 | 类别 | 访问权限 | 命中规则组 | 命中规则 |`
+        : `| AI Bot | Category | Access | Matched Group | Matched Rule |`
+    );
     lines.push(`|---|---|---|---|---|`);
     for (const bot of [...g.robots.retrievalBots, ...g.robots.trainingBots]) {
       lines.push(

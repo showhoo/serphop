@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { detectHeaderConflicts } from "../src/analyzers/header-conflicts.js";
+import {
+  detectHeaderConflicts,
+  getAuthoritativeHttpHop,
+} from "../src/analyzers/header-conflicts.js";
+import { computeOverallHealthScore } from "../src/analyzers/scoring.js";
 import { computeBadgeDescriptor } from "../src/background/badge.js";
 import { HopTracer } from "../src/background/hop-tracer.js";
 import { SessionStore } from "../src/background/session-store.js";
@@ -420,6 +424,7 @@ describe("3-Layer Hop Tracer, Session Concurrency Queue, Dynamic Badge & Header 
       canonicalCount: 1,
       metaRobots: "index, follow",
       metaGooglebot: "",
+      metaRefresh: null,
       viewport: "width=device-width",
       charset: "UTF-8",
       lang: "en",
@@ -442,5 +447,117 @@ describe("3-Layer Hop Tracer, Session Concurrency Queue, Dynamic Badge & Header 
     assert.ok(ids.includes("dual-canonical-mismatch"));
     assert.ok(ids.includes("missing-hsts"));
     assert.ok(ids.includes("cache-control-no-store"));
+  });
+
+  it("preserves authoritative HTTP status, X-Robots-Tag & Link headers across SPA pushState hops and resets sticky htmlNoindex", async () => {
+    const store = new SessionStore({ area: createMemoryStorage() });
+    const tracer = new HopTracer(store);
+    const tabId = 77;
+
+    await tracer.handleBeforeRequest({
+      requestId: "spa-doc-1",
+      url: "https://app.example.com/login",
+      method: "GET",
+      tabId,
+      frameId: 0,
+      timeStamp: 1000,
+    });
+    await tracer.handleCompleted({
+      requestId: "spa-doc-1",
+      url: "https://app.example.com/login",
+      statusCode: 200,
+      tabId,
+      frameId: 0,
+      fromCache: false,
+      timeStamp: 1040,
+      responseHeaders: [
+        { name: "Strict-Transport-Security", value: "max-age=31536000" },
+        { name: "Link", value: '<https://app.example.com/login>; rel="canonical"' },
+      ],
+    });
+
+    // Initial view /login has <meta name="robots" content="noindex"> -> badge must turn red NOIX
+    await tracer.handleHtmlIndexability(tabId, true, false);
+    let session = await store.getTabSession(tabId);
+    assert.equal(computeBadgeDescriptor(session).text, "NOIX");
+
+    // User navigates inside SPA via history.pushState to /pricing (which removes noindex!)
+    await tracer.handleHistoryStateUpdated({
+      tabId,
+      frameId: 0,
+      url: "https://app.example.com/pricing",
+      timeStamp: 2000,
+    });
+    await tracer.handleHtmlIndexability(tabId, false, true);
+
+    session = await store.getTabSession(tabId);
+    assert.ok(session);
+    assert.equal(session.htmlNoindex, false);
+    assert.equal(session.hops[session.hops.length - 1]!.kind, "spa_pushstate");
+
+    // Sticky NOIX badge must clear back to 200 OK!
+    const clearedBadge = computeBadgeDescriptor(session);
+    assert.equal(clearedBadge.text, "200");
+    assert.equal(clearedBadge.color, BADGE_COLORS.OK);
+    assert.ok(clearedBadge.title.includes("SPA ×1"));
+
+    // Authoritative HTTP hop must still point to the HTTP 200 document response, NOT the statusCode=0 spa_pushstate hop
+    const authHop = getAuthoritativeHttpHop(session);
+    assert.ok(authHop);
+    assert.equal(authHop.kind, "final");
+    assert.equal(authHop.statusCode, 200);
+    assert.ok(authHop.importantHeaders["link"]?.includes("rel=\"canonical\""));
+
+    // Simulate 25 additional SPA pushState transitions: must NOT trigger false-positive Redirect Loop truncation!
+    for (let i = 1; i <= 25; i++) {
+      await tracer.handleHistoryStateUpdated({
+        tabId,
+        frameId: 0,
+        url: `https://app.example.com/route-${i}`,
+        timeStamp: 2100 + i * 10,
+      });
+    }
+    session = await store.getTabSession(tabId);
+    assert.ok(session);
+    assert.equal(session.truncated, false, "SPA pushState navigation must never trigger redirect loop truncation");
+    assert.equal(getAuthoritativeHttpHop(session)?.statusCode, 200);
+
+    // Also verify HTTP 404 document + SPA pushState still reports HTTP 404 error in health score & badge!
+    const tab404 = 78;
+    await tracer.handleBeforeRequest({
+      requestId: "spa-404",
+      url: "https://app.example.com/missing-shell",
+      method: "GET",
+      tabId: tab404,
+      frameId: 0,
+      timeStamp: 3000,
+    });
+    await tracer.handleCompleted({
+      requestId: "spa-404",
+      url: "https://app.example.com/missing-shell",
+      statusCode: 404,
+      tabId: tab404,
+      frameId: 0,
+      fromCache: false,
+      timeStamp: 3030,
+      responseHeaders: [{ name: "X-Robots-Tag", value: "noindex" }],
+    });
+    await tracer.handleHistoryStateUpdated({
+      tabId: tab404,
+      frameId: 0,
+      url: "https://app.example.com/missing-shell/step2",
+      timeStamp: 3200,
+    });
+    const session404 = await store.getTabSession(tab404);
+    assert.equal(computeBadgeDescriptor(session404).text, "404");
+    const health404 = computeOverallHealthScore({
+      session: session404,
+      snapshot: null,
+      headerIssues: detectHeaderConflicts(session404, null),
+      ssrDiff: null,
+      geo: null,
+    });
+    assert.equal(health404.indexable, false);
+    assert.ok(health404.issues.some((i) => i.id === "http-error-status"));
   });
 });

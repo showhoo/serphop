@@ -35,9 +35,16 @@ export function buildUniqueSelector(target: Element | null | undefined): string 
       break;
     }
 
-    if (cur.id) {
-      segments.unshift(`#${escapeCssIdent(cur.id)}`);
-      break;
+    if (cur.id && cur.ownerDocument) {
+      const escapedAncestorId = `#${escapeCssIdent(cur.id)}`;
+      try {
+        if (cur.ownerDocument.querySelectorAll(escapedAncestorId).length === 1) {
+          segments.unshift(escapedAncestorId);
+          break;
+        }
+      } catch {
+        // Fall through to tag:nth-of-type
+      }
     }
 
     let part = tag;
@@ -70,7 +77,7 @@ function clearExistingHighlight(doc: Document): void {
     banner.remove();
   }
   for (const el of Array.from(doc.querySelectorAll("[data-serphop-highlight]"))) {
-    if (el instanceof HTMLElement) {
+    if (el instanceof HTMLElement || el instanceof SVGElement) {
       el.style.outline = el.dataset.serphopPrevOutline ?? "";
       el.style.outlineOffset = el.dataset.serphopPrevOutlineOffset ?? "";
       el.style.boxShadow = el.dataset.serphopPrevBoxShadow ?? "";
@@ -104,7 +111,7 @@ export function highlightElementInPage(
     target!.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
     target!.setAttribute("data-serphop-highlight", "true");
 
-    if (target instanceof HTMLElement) {
+    if (target instanceof HTMLElement || target instanceof SVGElement) {
       target.dataset.serphopPrevOutline = target.style.outline;
       target.dataset.serphopPrevOutlineOffset = target.style.outlineOffset;
       target.dataset.serphopPrevBoxShadow = target.style.boxShadow;

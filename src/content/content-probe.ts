@@ -6,9 +6,11 @@
  */
 import { JS_REDIRECT_MAX_DWELL_MS } from "../shared/constants.js";
 import type { ClientRedirectSignal, CwvMetrics, SsrFetchMode } from "../shared/types.js";
-import { extractDomSeoSnapshot } from "./dom-extractor.js";
+import { extractDomSeoSnapshot, parseMetaRefreshContent } from "./dom-extractor.js";
 import { buildUniqueSelector, highlightElementInPage } from "./element-highlighter.js";
 import { computeSsrCsrDiff } from "./ssr-differ.js";
+
+export { parseMetaRefreshContent };
 
 // deno-lint-ignore no-explicit-any
 type AnyGlobal = Record<string, any>;
@@ -36,31 +38,6 @@ function sendBgMessage(msg: Record<string, unknown>): Promise<AnyGlobal> {
   return Promise.resolve({ ok: false });
 }
 
-export function parseMetaRefreshContent(
-  rawContent: string,
-  baseUrl: string
-): { delaySec: number; targetUrl?: string } | null {
-  const trimmed = rawContent.trim();
-  if (!trimmed) return null;
-  const match = trimmed.match(/^(\d+(?:\.\d+)?)\s*(?:[;,]\s*url\s*=\s*(.+))?$/i);
-  if (!match) return null;
-  const delaySec = Number(match[1]);
-  if (!Number.isFinite(delaySec)) return null;
-
-  let rawTarget = (match[2] ?? "").trim();
-  if ((rawTarget.startsWith("'") && rawTarget.endsWith("'")) || (rawTarget.startsWith('"') && rawTarget.endsWith('"'))) {
-    rawTarget = rawTarget.slice(1, -1).trim();
-  }
-  if (!rawTarget) {
-    return { delaySec };
-  }
-  try {
-    return { delaySec, targetUrl: new URL(rawTarget, baseUrl).href };
-  } catch {
-    return { delaySec, targetUrl: rawTarget };
-  }
-}
-
 function bootstrapProbe(): void {
   const g = globalThis as AnyGlobal;
   if (g.__SERPHOP_PROBE_ACTIVE__) return;
@@ -69,6 +46,7 @@ function bootstrapProbe(): void {
   let arrivalWallTime = Date.now();
   let hadUserInteraction = false;
   let clientSignalSent = false;
+  let spaSettleTimer: ReturnType<typeof setTimeout> | null = null;
 
   const cwvState: CwvMetrics = {
     ttfbMs: null,
@@ -81,12 +59,18 @@ function bootstrapProbe(): void {
     collectedAt: Date.now(),
   };
 
-  // Track user activation passively so genuine link clicks are never misclassified as automatic JS redirects
-  const markInteracted = () => {
-    hadUserInteraction = true;
+  // Track user activation passively (pointer, mobile touch, keyboard, and trusted click)
+  // so genuine user navigation is never misclassified as an automatic JS redirect, while
+  // untrusted synthetic script `.click()` redirects (`ev.isTrusted === false`) are still caught.
+  const markInteracted = (ev: Event) => {
+    if (ev.isTrusted) {
+      hadUserInteraction = true;
+    }
   };
   window.addEventListener("pointerdown", markInteracted, { capture: true, passive: true });
+  window.addEventListener("touchstart", markInteracted, { capture: true, passive: true });
   window.addEventListener("keydown", markInteracted, { capture: true, passive: true });
+  window.addEventListener("click", markInteracted, { capture: true, passive: true });
 
   function isUserActivatedNow(): boolean {
     if (hadUserInteraction) return true;
@@ -189,6 +173,19 @@ function bootstrapProbe(): void {
     }
   }
 
+  function reportHtmlIndexability(fromSpa: boolean): void {
+    const robotsText = [
+      document.querySelector('meta[name="robots" i]')?.getAttribute("content") ?? "",
+      document.querySelector('meta[name="googlebot" i]')?.getAttribute("content") ?? "",
+    ].join(", ");
+    const htmlNoindex = /(?:^|[\s,;:])(?:noindex|none)(?:$|[\s,;])/i.test(robotsText);
+    void sendBgMessage({
+      type: "SERPHOP_HTML_INDEXABILITY",
+      htmlNoindex: Boolean(htmlNoindex),
+      fromSpa,
+    });
+  }
+
   // 2. Meta Refresh & HTML Indexability scan on DOMContentLoaded
   function inspectInitialDomHead(): void {
     const metaRefresh = document.querySelector('meta[http-equiv="refresh" i]');
@@ -209,14 +206,7 @@ function bootstrapProbe(): void {
       }
     }
 
-    const robotsText = [
-      document.querySelector('meta[name="robots" i]')?.getAttribute("content") ?? "",
-      document.querySelector('meta[name="googlebot" i]')?.getAttribute("content") ?? "",
-    ].join(", ");
-    const htmlNoindex = /(?:^|[\s,;:])(?:noindex|none)(?:$|[\s,;])/i.test(robotsText);
-    if (htmlNoindex) {
-      void sendBgMessage({ type: "SERPHOP_HTML_INDEXABILITY", htmlNoindex: true });
-    }
+    reportHtmlIndexability(false);
   }
 
   if (document.readyState === "loading") {
@@ -260,6 +250,7 @@ function bootstrapProbe(): void {
             cwvState.ttfbMs = Math.round(nav.responseStart);
           }
         }
+        reportHtmlIndexability(false);
         const snapshot = extractDomSeoSnapshot(document, location.href, cwvState);
         return { ok: true, snapshot };
       }
@@ -344,6 +335,21 @@ function bootstrapProbe(): void {
 
       if (type === "SERPHOP_SPA_ROUTE_CHANGED") {
         arrivalWallTime = Date.now();
+        if (spaSettleTimer !== null) {
+          clearTimeout(spaSettleTimer);
+          spaSettleTimer = null;
+        }
+        const scheduleSettleCheck = () => {
+          spaSettleTimer = setTimeout(() => {
+            spaSettleTimer = null;
+            reportHtmlIndexability(true);
+          }, 120);
+        };
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(scheduleSettleCheck);
+        } else {
+          scheduleSettleCheck();
+        }
         return { ok: true };
       }
 
