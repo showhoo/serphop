@@ -54,4 +54,4 @@ Because SerpHop inspects untrusted third-party webpages (whose `<title>`, `<meta
   - `${origin}/robots.txt`, `${origin}/llms.txt`, `${origin}/llms-full.txt`, and the site's primary XML Sitemap (first `Sitemap:` URL in `/robots.txt` or `${origin}/sitemap.xml`, capped via a 2 MB streaming reader to bound memory)
   - The current page URL itself (to compare raw SSR HTML against the live hydrated DOM)
   - Outbound links on the current page **only** when the user explicitly clicks **"Check Broken Links (5 req/s)"** (with an instant **Stop** cancellation button).
-- Redirect chains are stored ephemerally in `browser.storage.session` (cleared automatically on tab close via `tabs.onRemoved` and upon browser exit). Only the UI language preference (`en` / `zh-CN`) is stored in `browser.storage.local`.
+- Redirect chains are stored ephemerally in `browser.storage.session` (cleared automatically on tab close via `tabs.onRemoved` and upon browser exit). Only the UI language (`en` / `zh-CN`) and theme (`auto` / `light` / `dark`) preferences are stored in `browser.storage.local`.

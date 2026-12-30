@@ -175,9 +175,12 @@ function bootstrapProbe(): void {
 
   function reportHtmlIndexability(fromSpa: boolean): void {
     const robotsText = [
-      document.querySelector('meta[name="robots" i]')?.getAttribute("content") ?? "",
-      document.querySelector('meta[name="googlebot" i]')?.getAttribute("content") ?? "",
-    ].join(", ");
+      ...Array.from(document.querySelectorAll('meta[name="robots" i]')),
+      ...Array.from(document.querySelectorAll('meta[name="googlebot" i]')),
+    ]
+      .map((el) => (el.getAttribute("content") ?? "").trim())
+      .filter(Boolean)
+      .join(", ");
     const htmlNoindex = /(?:^|[\s,;:])(?:noindex|none)(?:$|[\s,;])/i.test(robotsText);
     void sendBgMessage({
       type: "SERPHOP_HTML_INDEXABILITY",

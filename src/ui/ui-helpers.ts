@@ -14,6 +14,7 @@ export interface UiActionContext {
   onSsrModeChange: (mode: SsrFetchMode) => Promise<void>;
   onRunBrokenLinkCheck: () => Promise<void>;
   onCancelBrokenLinkCheck: () => void;
+  onReloadTabToTrace: () => Promise<void>;
 }
 
 export function triggerBlobDownload(content: string, filename: string, mimeType: string): void {

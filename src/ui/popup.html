@@ -17,8 +17,9 @@
         <span id="header-score-pill" class="pill pill-ok" hidden>100</span>
       </div>
       <div class="brand-actions">
-        <button type="button" id="btn-lang" class="btn btn-ghost" title="Switch Language (EN / 中文)">中文</button>
-        <button type="button" id="btn-rescan" class="btn btn-ghost" title="Rescan active tab">↻</button>
+        <button type="button" id="btn-theme" class="btn btn-ghost" title="Theme: Auto" aria-label="Theme: Auto">Auto</button>
+        <button type="button" id="btn-lang" class="btn btn-ghost" title="Switch Language (EN / 中文)" aria-label="中文 — Switch Language (EN / 中文)">中文</button>
+        <button type="button" id="btn-rescan" class="btn btn-ghost" title="Rescan active tab" aria-label="Rescan active tab">↻</button>
         <button type="button" id="btn-open-export" class="btn btn-accent">Export</button>
         <button type="button" id="btn-pin-sidebar" class="btn btn-ghost" title="Open in persistent Sidebar / Side Panel">Sidebar</button>
       </div>
@@ -53,7 +54,7 @@
   <dialog id="export-dialog" class="export-dialog" aria-labelledby="export-dialog-title">
     <div class="dialog-inner">
       <div class="dialog-header">
-        <strong id="export-dialog-title">1-Click Diagnostic Report Export</strong>
+        <h1 id="export-dialog-title">1-Click Diagnostic Report Export</h1>
         <button type="button" id="btn-close-export" class="btn btn-ghost" aria-label="Close">✕</button>
       </div>
       <div id="export-dialog-body" class="dialog-body"></div>

@@ -12,8 +12,14 @@ import {
 import { CWV_THRESHOLDS, SERP_LIMITS } from "../../shared/constants.js";
 import { el, mountSafeChildren } from "../../shared/dom-safe.js";
 import { pickText, t } from "../../shared/i18n.js";
+import {
+  formatSerpBreadcrumb,
+  truncateToSerpPixelBudget,
+} from "../../shared/serp-metrics.js";
 import type { DomSeoSnapshot, GeoAuditResult, HealthScoreResult, TabHopSession } from "../../shared/types.js";
 import { severityToPillClass, type UiActionContext } from "../ui-helpers.js";
+
+let serpDeviceMode: "desktop" | "mobile" = "desktop";
 
 function rateCwvMetric(
   value: number | null,
@@ -131,6 +137,130 @@ export function renderOverviewTab(
     return;
   }
 
+  // 2b. Live Visual Google SERP Snippet Preview (Desktop 600px / Mobile 540px Toggle)
+  const serpMount = el("div");
+  const btnDesktop = el(
+    "button",
+    {
+      type: "button",
+      id: "btn-serp-desktop",
+      className: `btn btn-xs ${serpDeviceMode === "desktop" ? "btn-active" : ""}`,
+      attrs: { "aria-pressed": serpDeviceMode === "desktop" ? "true" : "false" },
+      onClick: () => {
+        if (serpDeviceMode === "desktop") return;
+        serpDeviceMode = "desktop";
+        syncSerpPreview();
+      },
+    },
+    [t(loc, "serpDesktopBtn")]
+  );
+  const btnMobile = el(
+    "button",
+    {
+      type: "button",
+      id: "btn-serp-mobile",
+      className: `btn btn-xs ${serpDeviceMode === "mobile" ? "btn-active" : ""}`,
+      attrs: { "aria-pressed": serpDeviceMode === "mobile" ? "true" : "false" },
+      onClick: () => {
+        if (serpDeviceMode === "mobile") return;
+        serpDeviceMode = "mobile";
+        syncSerpPreview();
+      },
+    },
+    [t(loc, "serpMobileBtn")]
+  );
+
+  function syncSerpPreview(): void {
+    btnDesktop.className = `btn btn-xs ${serpDeviceMode === "desktop" ? "btn-active" : ""}`;
+    btnDesktop.setAttribute("aria-pressed", serpDeviceMode === "desktop" ? "true" : "false");
+    btnMobile.className = `btn btn-xs ${serpDeviceMode === "mobile" ? "btn-active" : ""}`;
+    btnMobile.setAttribute("aria-pressed", serpDeviceMode === "mobile" ? "true" : "false");
+
+    const titleBudgetPx =
+      serpDeviceMode === "desktop"
+        ? SERP_LIMITS.titleMaxDesktopPx
+        : SERP_LIMITS.titleMaxMobilePx;
+    const descBudgetPx =
+      serpDeviceMode === "desktop"
+        ? SERP_LIMITS.descMaxDesktopPx
+        : SERP_LIMITS.descMaxMobilePx;
+
+    const { monogram, hostname, breadcrumb } = formatSerpBreadcrumb(
+      snapshot!.canonical || snapshot!.url
+    );
+    const titleClamp = truncateToSerpPixelBudget(snapshot!.title, titleBudgetPx, "title");
+    const descClamp = truncateToSerpPixelBudget(
+      snapshot!.metaDescription,
+      descBudgetPx,
+      "description"
+    );
+
+    const statusPills: HTMLElement[] = [];
+    if (!snapshot!.title) {
+      statusPills.push(el("span", { className: "pill pill-crit" }, ["MISSING"]));
+    } else if (titleClamp.truncated) {
+      statusPills.push(
+        el("span", { className: "pill pill-warn" }, [
+          `${t(loc, "serpTruncated")} (${titleClamp.measuredPx}/${titleBudgetPx}px)`,
+        ])
+      );
+    } else {
+      statusPills.push(
+        el("span", { className: "pill pill-ok" }, [
+          `${t(loc, "serpFits")} (${titleClamp.measuredPx}/${titleBudgetPx}px)`,
+        ])
+      );
+    }
+
+    if (descClamp.truncated) {
+      statusPills.push(
+        el("span", { className: "pill pill-warn" }, [
+          `${t(loc, "serpDescTruncated")} (${descClamp.measuredPx}/${descBudgetPx}px)`,
+        ])
+      );
+    }
+
+    mountSafeChildren(
+      serpMount,
+      el(
+        "div",
+        {
+          className: `serp-preview-box ${serpDeviceMode === "mobile" ? "serp-preview-mobile" : ""}`,
+        },
+        [
+          el("div", { className: "kv-head" }, [
+            el("div", { className: "serp-site-row" }, [
+              el("span", { className: "serp-favicon-badge", attrs: { "aria-hidden": "true" } }, [
+                monogram,
+              ]),
+              el("div", { className: "serp-site-meta" }, [
+                el("span", { className: "serp-host" }, [hostname]),
+                el("span", { className: "serp-breadcrumb" }, [breadcrumb]),
+              ]),
+            ]),
+            el("div", { className: "filter-group" }, statusPills),
+          ]),
+          snapshot!.title
+            ? el("div", { className: "serp-title-link" }, [titleClamp.display])
+            : el("div", { className: "serp-missing-highlight" }, [t(loc, "serpMissingTitle")]),
+          snapshot!.metaDescription
+            ? el("div", { className: "serp-desc-snippet" }, [descClamp.display])
+            : el("div", { className: "serp-missing-highlight" }, [t(loc, "serpMissingDesc")]),
+        ]
+      )
+    );
+  }
+
+  syncSerpPreview();
+
+  const serpPreviewCard = el("div", { className: "card" }, [
+    el("div", { className: "toolbar-row" }, [
+      el("h2", { className: "section-title" }, [t(loc, "serpPreviewHeading")]),
+      el("div", { className: "filter-group" }, [btnDesktop, btnMobile]),
+    ]),
+    serpMount,
+  ]);
+
   // 3. Core Meta & Canonical / Robots Card
   const finalHop = getAuthoritativeHttpHop(session);
   const xRobotsHeader = finalHop?.importantHeaders["x-robots-tag"] ?? "";
@@ -174,6 +304,9 @@ export function renderOverviewTab(
           el("span", {}, [t(loc, "labelTitle")]),
           el("div", { className: "filter-group" }, [
             makeMetaCopyBtn(snapshot.title, t(loc, "labelTitle")),
+            (snapshot.titleCount ?? 0) > 1
+              ? el("span", { className: "pill pill-warn" }, [`MULTI (${snapshot.titleCount})`])
+              : null,
             el("span", { className: titleBadgeTone }, [
               `${snapshot.titleLength} ${t(loc, "chars")} · ${snapshot.titlePixelWidth}/${SERP_LIMITS.titleMaxDesktopPx}${t(loc, "pxEst")}`,
             ]),
@@ -188,6 +321,11 @@ export function renderOverviewTab(
           el("span", {}, [t(loc, "labelDesc")]),
           el("div", { className: "filter-group" }, [
             makeMetaCopyBtn(snapshot.metaDescription, t(loc, "labelDesc")),
+            (snapshot.metaDescriptionCount ?? 0) > 1
+              ? el("span", { className: "pill pill-warn" }, [
+                  `MULTI (${snapshot.metaDescriptionCount})`,
+                ])
+              : null,
             el("span", { className: descBadgeTone }, [
               `${snapshot.metaDescriptionLength} ${t(loc, "chars")} · ${snapshot.metaDescriptionPixelWidth}/${SERP_LIMITS.descMaxDesktopPx}${t(loc, "pxEst")}`,
             ]),
@@ -244,7 +382,7 @@ export function renderOverviewTab(
           ),
         ]),
         el("div", { className: "kv-val" }, [
-          `HTML: ${snapshot.metaRobots || "(default index,follow)"} · X-Robots-Tag: ${xRobotsHeader || "(none)"}`,
+          `HTML: ${snapshot.metaRobots || "(default index,follow)"}${snapshot.metaGooglebot ? ` · Googlebot: ${snapshot.metaGooglebot}` : ""} · X-Robots-Tag: ${xRobotsHeader || "(none)"}`,
         ]),
       ]),
 
@@ -437,6 +575,7 @@ export function renderOverviewTab(
     el("div", { className: "panel-inner" }, [
       healthCard,
       issuesSection,
+      serpPreviewCard,
       coreMetaCard,
       cwvCard,
       hreflangCard,

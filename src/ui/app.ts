@@ -44,6 +44,7 @@ import type {
   SsrFetchMode,
   TabHopSession,
   UiLocale,
+  UiTheme,
 } from "../shared/types.js";
 import { renderContentOutlineTab } from "./tabs/tab-content.js";
 import { renderGeoSchemaTab } from "./tabs/tab-geo-schema.js";
@@ -62,9 +63,11 @@ import {
 type AnyApi = Record<string, any>;
 
 const LANG_STORAGE_KEY = "serphop_ui_locale";
+const THEME_STORAGE_KEY = "serphop_ui_theme";
 
 interface AppState {
   locale: UiLocale;
+  theme: UiTheme;
   activeTabId: number | null;
   activeUrl: string;
   cachedWindowId: number | null;
@@ -81,6 +84,7 @@ interface AppState {
 
 const state: AppState = {
   locale: detectDefaultLocale(),
+  theme: "auto",
   activeTabId: null,
   activeUrl: "",
   cachedWindowId: null,
@@ -96,23 +100,43 @@ const state: AppState = {
 };
 
 let statusClearTimer: ReturnType<typeof setTimeout> | null = null;
-let lastStatusAnnounced = "";
+let lastAnnouncedStatus = "";
 let currentAuditGen = 0;
 let currentSsrGen = 0;
 let activeBrokenLinkAbort: AbortController | null = null;
+
+function applyThemeToDom(theme: UiTheme): void {
+  const root = document.documentElement;
+  if (theme === "light" || theme === "dark") {
+    root.dataset.theme = theme;
+  } else {
+    delete root.dataset.theme;
+  }
+  const metaScheme = document.querySelector('meta[name="color-scheme"]');
+  if (metaScheme) {
+    metaScheme.setAttribute("content", theme === "auto" ? "light dark" : theme);
+  }
+}
+
+function nextThemeInCycle(current: UiTheme): UiTheme {
+  if (current === "auto") return "light";
+  if (current === "light") return "dark";
+  return "auto";
+}
 
 function showStatus(msg: string): void {
   const statusEl = document.getElementById("live-status");
   if (!statusEl) return;
   let announced = msg;
-  if (announced && announced === lastStatusAnnounced) {
+  if (announced && announced === lastAnnouncedStatus) {
     announced += "\u00A0";
   }
-  lastStatusAnnounced = announced;
+  lastAnnouncedStatus = announced;
   statusEl.textContent = announced;
   if (statusClearTimer !== null) clearTimeout(statusClearTimer);
   statusClearTimer = setTimeout(() => {
     statusEl.textContent = "";
+    lastAnnouncedStatus = "";
   }, 2600);
 }
 
@@ -193,6 +217,23 @@ function createUiContext(): UiActionContext {
     onCancelBrokenLinkCheck(): void {
       cancelBrokenLinkCheck(false);
     },
+    async onReloadTabToTrace(): Promise<void> {
+      if (state.activeTabId === null) return;
+      const api = getRawExtensionApi();
+      if (!api?.tabs?.reload) return;
+      const targetTabId = state.activeTabId;
+      showStatus(t(state.locale, "reloadingTabToast"));
+      try {
+        await api.tabs.reload(targetTabId);
+        setTimeout(() => {
+          if (state.activeTabId === targetTabId) {
+            void runFullAudit({ forceCancelLinks: true });
+          }
+        }, 650);
+      } catch (err) {
+        showStatus(err instanceof Error ? err.message : String(err));
+      }
+    },
   };
 }
 
@@ -200,10 +241,27 @@ function syncStaticChromeLabels(): void {
   const loc = state.locale;
   document.documentElement.lang = loc;
 
+  const btnTheme = document.getElementById("btn-theme");
+  if (btnTheme) {
+    const themeShort =
+      state.theme === "light"
+        ? t(loc, "themeLight")
+        : state.theme === "dark"
+          ? t(loc, "themeDark")
+          : t(loc, "themeAuto");
+    const themeAria = `${t(loc, "themeLabelPrefix")}: ${themeShort}`;
+    btnTheme.textContent = themeShort;
+    btnTheme.title = themeAria;
+    btnTheme.setAttribute("aria-label", themeAria);
+  }
+
   const btnLang = document.getElementById("btn-lang");
   if (btnLang) {
-    btnLang.textContent = loc === "zh-CN" ? "EN" : "中文";
-    btnLang.title = t(loc, "switchLangTitle");
+    const langVisible = loc === "zh-CN" ? "EN" : "中文";
+    const langTitle = t(loc, "switchLangTitle");
+    btnLang.textContent = langVisible;
+    btnLang.title = langTitle;
+    btnLang.setAttribute("aria-label", `${langVisible} — ${langTitle}`);
   }
 
   const btnExport = document.getElementById("btn-open-export");
@@ -225,7 +283,10 @@ function syncStaticChromeLabels(): void {
   }
 
   const btnRescan = document.getElementById("btn-rescan");
-  if (btnRescan) btnRescan.title = t(loc, "rescan");
+  if (btnRescan) {
+    btnRescan.title = t(loc, "rescanAria");
+    btnRescan.setAttribute("aria-label", t(loc, "rescanAria"));
+  }
 
   const footerNote = document.getElementById("footer-note");
   if (footerNote) footerNote.textContent = t(loc, "footerNote");
@@ -981,12 +1042,22 @@ async function runFullAudit(options?: {
   state.session = sessionRes.session ?? null;
   state.snapshot = snapshot;
 
-  // Render first frame immediately (< 80ms) before network GEO & SSR Diff settle
+  // Render first frame immediately (< 80ms) before network GEO, Live Header Probe & SSR Diff settle
   recomputeDerivedScores(null);
   renderAllTabs();
 
-  // Fetch SSR vs CSR semantic diff & 2026 GEO resources in parallel
-  const [ssrRes, geoRes] = await Promise.all([
+  const needsLiveHeaderProbe = !state.session || state.session.hops.length === 0;
+  const liveProbePromise = needsLiveHeaderProbe
+    ? sendRuntimeMessage<{ ok: boolean; session?: TabHopSession | null }>({
+        type: "SERPHOP_PROBE_LIVE_HEADERS",
+        url: tabUrl,
+        tabId: targetTabId,
+      }).catch(() => ({ ok: false, session: null }))
+    : Promise.resolve({ ok: false, session: null });
+
+  // Fetch Live Header Fallback (when tab predates tracking), SSR vs CSR semantic diff & 2026 GEO resources in parallel
+  const [liveProbeRes, ssrRes, geoRes] = await Promise.all([
+    liveProbePromise,
     sendTabMessage<{ ok: boolean; ssrDiff?: SsrDiffResult }>(targetTabId, {
       type: "SERPHOP_RUN_SSR_DIFF",
       mode: state.ssrMode,
@@ -998,6 +1069,14 @@ async function runFullAudit(options?: {
   ]);
 
   if (gen !== currentAuditGen) return;
+
+  if (
+    (!state.session || state.session.hops.length === 0) &&
+    liveProbeRes?.ok &&
+    liveProbeRes.session
+  ) {
+    state.session = liveProbeRes.session;
+  }
 
   if (ssrGen === currentSsrGen) {
     state.ssrDiff = ssrRes.ssrDiff ?? null;
@@ -1012,21 +1091,39 @@ async function initApp(): Promise<void> {
   setupAccessibleTabs();
   setupExportDialog();
 
-  // 2. Restore saved locale preference if present
+  // 2. Restore saved locale & theme preferences if present
   const localArea = getLocalStorageArea();
   if (localArea) {
     try {
-      const saved = await localArea.get(LANG_STORAGE_KEY);
+      const saved = await localArea.get([LANG_STORAGE_KEY, THEME_STORAGE_KEY]);
       if (saved[LANG_STORAGE_KEY] === "en" || saved[LANG_STORAGE_KEY] === "zh-CN") {
         state.locale = saved[LANG_STORAGE_KEY];
+      }
+      if (
+        saved[THEME_STORAGE_KEY] === "auto" ||
+        saved[THEME_STORAGE_KEY] === "light" ||
+        saved[THEME_STORAGE_KEY] === "dark"
+      ) {
+        state.theme = saved[THEME_STORAGE_KEY];
       }
     } catch {
       // Ignore
     }
   }
+  applyThemeToDom(state.theme);
   syncStaticChromeLabels();
 
-  // 3. Language switcher & Rescan buttons
+  // 3. Theme toggle, Language switcher & Rescan buttons
+  const btnTheme = document.getElementById("btn-theme");
+  btnTheme?.addEventListener("click", () => {
+    state.theme = nextThemeInCycle(state.theme);
+    applyThemeToDom(state.theme);
+    syncStaticChromeLabels();
+    if (localArea) {
+      void localArea.set({ [THEME_STORAGE_KEY]: state.theme }).catch(() => {});
+    }
+  });
+
   const btnLang = document.getElementById("btn-lang");
   btnLang?.addEventListener("click", () => {
     state.locale = state.locale === "zh-CN" ? "en" : "zh-CN";
@@ -1042,7 +1139,7 @@ async function initApp(): Promise<void> {
     void runFullAudit({ forceCancelLinks: true });
   });
 
-  // 4. Live updates on SPA navigation or active tab/window switch (especially in persistent Sidebar)
+  // 4. Live updates on SPA navigation, reload-to-trace completion, or active tab/window switch
   const api = getRawExtensionApi();
   if (api?.runtime?.onMessage) {
     api.runtime.onMessage.addListener((msg: AnyApi) => {
@@ -1052,20 +1149,21 @@ async function initApp(): Promise<void> {
     });
   }
 
+  api?.tabs?.onUpdated?.addListener(
+    (tabId: number, changeInfo: { status?: string; url?: string }) => {
+      if (
+        tabId === state.activeTabId &&
+        (changeInfo.status === "complete" || typeof changeInfo.url === "string")
+      ) {
+        void runFullAudit({ forceCancelLinks: typeof changeInfo.url === "string" });
+      }
+    }
+  );
+
   if (document.body.dataset.view === "panel") {
     api?.tabs?.onActivated?.addListener(() => {
       void runFullAudit({ forceCancelLinks: true });
     });
-    api?.tabs?.onUpdated?.addListener(
-      (tabId: number, changeInfo: { status?: string; url?: string }) => {
-        if (
-          tabId === state.activeTabId &&
-          (changeInfo.status === "complete" || typeof changeInfo.url === "string")
-        ) {
-          void runFullAudit({ forceCancelLinks: typeof changeInfo.url === "string" });
-        }
-      }
-    );
     api?.windows?.onFocusChanged?.addListener((windowId: number) => {
       const noneId = api?.windows?.WINDOW_ID_NONE ?? -1;
       if (typeof windowId === "number" && windowId !== noneId) {

@@ -36,6 +36,7 @@ export const SERP_LIMITS = {
   descMinChars: 70,
   descMaxChars: 160,
   descMaxDesktopPx: 960,
+  descMaxMobilePx: 680,
 } as const;
 
 export const IMPORTANT_SEO_HEADERS = [

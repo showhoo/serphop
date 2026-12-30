@@ -404,6 +404,19 @@ export function computeOverallHealthScore(params: {
       });
     }
 
+    if ((snapshot.titleCount ?? 0) > 1) {
+      score -= 6;
+      issues.push({
+        id: "duplicate-title-tags",
+        severity: "warning",
+        category: "onpage",
+        titleEn: `Duplicate <title> Tags Detected (${snapshot.titleCount})`,
+        titleZh: `页面存在多个 <title> 标题标签（${snapshot.titleCount} 个）`,
+        detailEn: `Found ${snapshot.titleCount} HTML <title> elements. Layout/template duplicates cause unpredictable SERP title selection.`,
+        detailZh: `检出 ${snapshot.titleCount} 个 HTML <title> 标签（常见于布局与模板重复输出），会导致搜索结果标题不可控，请仅保留唯一 <title>。`,
+      });
+    }
+
     if (!snapshot.metaDescription) {
       score -= 8;
       issues.push({
@@ -414,6 +427,19 @@ export function computeOverallHealthScore(params: {
         titleZh: "缺失 Meta Description 描述标签",
         detailEn: "Add a 70–160 character summary to control SERP snippets and AI grounding summaries.",
         detailZh: "建议补充 70–160 字符的摘要描述，提升搜索点击率与 AI 引用准确度。",
+      });
+    }
+
+    if ((snapshot.metaDescriptionCount ?? 0) > 1) {
+      score -= 5;
+      issues.push({
+        id: "duplicate-meta-descriptions",
+        severity: "warning",
+        category: "onpage",
+        titleEn: `Duplicate Meta Description Tags Detected (${snapshot.metaDescriptionCount})`,
+        titleZh: `页面存在多个 Meta Description 标签（${snapshot.metaDescriptionCount} 个）`,
+        detailEn: `Found ${snapshot.metaDescriptionCount} <meta name="description"> tags. Consolidate into a single authoritative description tag.`,
+        detailZh: `检出 ${snapshot.metaDescriptionCount} 个 <meta name="description"> 标签，搜索引擎可能忽略或拼接冲突摘要，请合并为单一标签。`,
       });
     }
 

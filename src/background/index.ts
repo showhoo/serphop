@@ -14,6 +14,7 @@ import {
   checkSingleLinkStatus,
   fetchCleanCrawlerHtml,
   fetchSiteGeoResources,
+  probeLiveUrlHeaders,
 } from "./geo-fetcher.js";
 import { HopTracer } from "./hop-tracer.js";
 import { SessionStore } from "./session-store.js";
@@ -152,6 +153,13 @@ function registerTopLevelListeners(): void {
       case "SERPHOP_GET_TAB_SESSION": {
         const tabId = Number(message.tabId);
         const session = tabId >= 0 ? await sessionStore.getTabSession(tabId) : null;
+        return { ok: true, session };
+      }
+
+      case "SERPHOP_PROBE_LIVE_HEADERS": {
+        const url = String(message.url ?? "");
+        const tabId = typeof message.tabId === "number" ? message.tabId : -1;
+        const session = await probeLiveUrlHeaders(url, tabId);
         return { ok: true, session };
       }
 

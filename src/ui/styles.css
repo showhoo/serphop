@@ -40,6 +40,9 @@
   --crit-bg-light: #fee2e2;
   --crit-bg-dark: #450a0a;
 
+  --serp-link-light: #1a0dab;
+  --serp-link-dark: #8ab4f8;
+
   /* Default light tokens + @media (prefers-color-scheme: dark) fallback */
   --bg-canvas: var(--bg-canvas-light);
   --bg-surface: var(--bg-surface-light);
@@ -55,6 +58,7 @@
   --warn-bg: var(--warn-bg-light);
   --crit-fg: var(--crit-fg-light);
   --crit-bg: var(--crit-bg-light);
+  --serp-link: var(--serp-link-light);
 
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
@@ -78,6 +82,7 @@
     --warn-bg: var(--warn-bg-dark);
     --crit-fg: var(--crit-fg-dark);
     --crit-bg: var(--crit-bg-dark);
+    --serp-link: var(--serp-link-dark);
   }
 }
 
@@ -97,7 +102,46 @@
     --warn-bg: light-dark(var(--warn-bg-light), var(--warn-bg-dark));
     --crit-fg: light-dark(var(--crit-fg-light), var(--crit-fg-dark));
     --crit-bg: light-dark(var(--crit-bg-light), var(--crit-bg-dark));
+    --serp-link: light-dark(var(--serp-link-light), var(--serp-link-dark));
   }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-canvas: var(--bg-canvas-light);
+  --bg-surface: var(--bg-surface-light);
+  --bg-subtle: var(--bg-subtle-light);
+  --fg-primary: var(--fg-primary-light);
+  --fg-muted: var(--fg-muted-light);
+  --border-color: var(--border-light);
+  --accent: var(--accent-light);
+  --accent-bg: var(--accent-bg-light);
+  --ok-fg: var(--ok-fg-light);
+  --ok-bg: var(--ok-bg-light);
+  --warn-fg: var(--warn-fg-light);
+  --warn-bg: var(--warn-bg-light);
+  --crit-fg: var(--crit-fg-light);
+  --crit-bg: var(--crit-bg-light);
+  --serp-link: var(--serp-link-light);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: var(--bg-canvas-dark);
+  --bg-surface: var(--bg-surface-dark);
+  --bg-subtle: var(--bg-subtle-dark);
+  --fg-primary: var(--fg-primary-dark);
+  --fg-muted: var(--fg-muted-dark);
+  --border-color: var(--border-dark);
+  --accent: var(--accent-dark);
+  --accent-bg: var(--accent-bg-dark);
+  --ok-fg: var(--ok-fg-dark);
+  --ok-bg: var(--ok-bg-dark);
+  --warn-fg: var(--warn-fg-dark);
+  --warn-bg: var(--warn-bg-dark);
+  --crit-fg: var(--crit-fg-dark);
+  --crit-bg: var(--crit-bg-dark);
+  --serp-link: var(--serp-link-dark);
 }
 
 *,
@@ -708,7 +752,112 @@ details.compact-details > summary {
   text-decoration: underline;
 }
 
-/* Native <dialog> Modal */
+/* Google SERP Visual Snippet Preview */
+.serp-preview-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.serp-preview-mobile {
+  max-width: 348px;
+}
+
+.serp-site-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.serp-favicon-badge {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.serp-site-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.serp-host {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.serp-breadcrumb {
+  font-size: 11px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.serp-title-link {
+  color: var(--serp-link);
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  word-break: break-word;
+  margin-block-start: 2px;
+}
+
+.serp-desc-snippet {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.serp-missing-highlight {
+  color: var(--warn-fg);
+  background: var(--warn-bg);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 11.5px;
+  font-style: italic;
+}
+
+.live-probe-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Native <dialog> Modal & Scroll Containment */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 .export-dialog {
   border: 1px solid var(--border-color);
   border-radius: 8px;
@@ -734,6 +883,14 @@ details.compact-details > summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+}
+
+.dialog-header h1 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
 }
 
 .dialog-body {

@@ -1,6 +1,7 @@
 /**
  * Full On-Page Technical SEO & Media DOM Extractor (`src/content/dom-extractor.ts`).
  */
+import { measureSerpPixelWidth } from "../shared/serp-metrics.js";
 import type {
   CwvMetrics,
   DomSeoSnapshot,
@@ -12,6 +13,8 @@ import type {
   SocialTags,
 } from "../shared/types.js";
 import { buildUniqueSelector } from "./element-highlighter.js";
+
+export { measureSerpPixelWidth };
 
 const HREFLANG_ISO_RE = /^[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?$/i;
 
@@ -51,49 +54,6 @@ export function parseMetaRefreshContent(
 }
 
 /**
- * Estimates SERP pixel width via offscreen Canvas 2D with deterministic character-width fallback.
- */
-export function measureSerpPixelWidth(text: string, kind: "title" | "description"): number {
-  const trimmed = text.trim();
-  if (!trimmed) return 0;
-
-  const fontSize = kind === "title" ? 20 : 14;
-  try {
-    if (typeof document !== "undefined") {
-      const canvas = document.createElement("canvas");
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.font = `${fontSize}px Arial, sans-serif`;
-        const measured = Math.round(ctx.measureText(trimmed).width);
-        if (measured > 0) {
-          return measured;
-        }
-      }
-    }
-  } catch {
-    // Fallback below
-  }
-
-  // Deterministic fallback when Canvas 2D is unavailable
-  let width = 0;
-  for (const ch of trimmed) {
-    const cp = ch.codePointAt(0) ?? 0;
-    if (cp >= 0x2e80) {
-      width += fontSize; // Full-width CJK glyph
-    } else if ("ilI1.,:;'!| ".includes(ch)) {
-      width += fontSize * 0.28;
-    } else if ("MWQ@%".includes(ch)) {
-      width += fontSize * 0.82;
-    } else if (ch >= "A" && ch <= "Z") {
-      width += fontSize * 0.66;
-    } else {
-      width += fontSize * 0.53;
-    }
-  }
-  return Math.round(width);
-}
-
-/**
  * Counts visible words accurately across both Latin/Cyrillic and CJK scripts.
  */
 export function countVisibleWordsFromText(rawText: string): number {
@@ -108,6 +68,33 @@ export function countVisibleWordsFromText(rawText: string): number {
 function getMetaContent(doc: Document, selector: string): string {
   const el = doc.querySelector(selector);
   return (el?.getAttribute("content") ?? "").trim();
+}
+
+export function collectAllMetaContent(doc: ParentNode, selector: string): string {
+  if (typeof doc.querySelectorAll !== "function") return "";
+  return Array.from(doc.querySelectorAll(selector))
+    .map((el) => (el.getAttribute("content") ?? "").trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
+function isForeignSvgTitleElement(el: Element): boolean {
+  if (el.namespaceURI === "http://www.w3.org/2000/svg") return true;
+  if (typeof el.closest === "function" && el.closest("svg")) return true;
+  let parent: Element | null = el.parentElement;
+  while (parent) {
+    if (parent.tagName?.toUpperCase() === "SVG") return true;
+    parent = parent.parentElement;
+  }
+  return false;
+}
+
+/**
+ * Returns only HTML document `<title>` elements, strictly excluding inline `<svg><title>` icons.
+ */
+export function getHtmlTitleElements(doc: ParentNode): Element[] {
+  if (typeof doc.querySelectorAll !== "function") return [];
+  return Array.from(doc.querySelectorAll("title")).filter((el) => !isForeignSvgTitleElement(el));
 }
 
 function isElementVisuallyHidden(el: Element): boolean {
@@ -164,17 +151,68 @@ function extractBodyVisibleWordCount(doc: Document): number {
   return countVisibleWordsFromText(chunks.join(" "));
 }
 
-function detectImageFormat(urlStr: string): { format: string; isLegacy: boolean } {
+function detectImageUrlFormat(urlStr: string): { format: string; isLegacy: boolean } {
   if (!urlStr) return { format: "unknown", isLegacy: false };
   if (/^data:image\/([a-z0-9+.-]+)/i.test(urlStr)) {
     const m = urlStr.match(/^data:image\/([a-z0-9+.-]+)/i);
-    const fmt = (m?.[1] ?? "data").toLowerCase();
-    return { format: fmt, isLegacy: fmt === "png" || fmt === "jpeg" || fmt === "gif" };
+    const rawFmt = (m?.[1] ?? "data").toLowerCase();
+    const fmt = rawFmt === "svg+xml" ? "svg" : rawFmt === "jpg" ? "jpeg" : rawFmt;
+    return {
+      format: fmt,
+      isLegacy: fmt === "png" || fmt === "jpeg" || fmt === "gif" || fmt === "bmp",
+    };
   }
   try {
-    const pathname = new URL(urlStr, "https://placeholder.local").pathname.toLowerCase();
+    const parsed = new URL(urlStr, "https://placeholder.local");
+    const pathname = parsed.pathname.toLowerCase();
+    const sp = parsed.searchParams;
+
+    // 1. Explicit format conversion query parameters (Imgix, Contentful, Shopify, Astro, Fastly, etc.)
+    const fmtParam = (sp.get("format") || sp.get("fm") || sp.get("f") || "").trim().toLowerCase();
+    if (fmtParam === "avif" || fmtParam === "webp" || fmtParam === "jxl") {
+      return { format: fmtParam, isLegacy: false };
+    }
+    if (fmtParam === "auto") {
+      return { format: "auto", isLegacy: false };
+    }
+    const autoParam = (sp.get("auto") || "").trim().toLowerCase();
+    if (/\bformat\b/.test(autoParam) || autoParam === "webp" || autoParam === "avif") {
+      return { format: "auto", isLegacy: false };
+    }
+
+    // 2. Modern Image Optimization CDNs (Next.js /_next/image, Vercel, Netlify, Nuxt IPX)
+    if (
+      pathname === "/_next/image" ||
+      pathname.startsWith("/_next/image/") ||
+      pathname === "/_vercel/image" ||
+      pathname.startsWith("/_ipx/") ||
+      pathname === "/.netlify/images"
+    ) {
+      return { format: "cdn-auto", isLegacy: false };
+    }
+
+    // 3. Cloudflare Image Resizing (/cdn-cgi/image/<options>/<origin-path>)
+    const cfIdx = pathname.indexOf("/cdn-cgi/image/");
+    if (cfIdx >= 0) {
+      const rest = pathname.slice(cfIdx + "/cdn-cgi/image/".length);
+      const opts = rest.split("/")[0] ?? "";
+      if (/(?:^|,)f(?:ormat)?=avif(?:,|$)/.test(opts)) return { format: "avif", isLegacy: false };
+      if (/(?:^|,)f(?:ormat)?=webp(?:,|$)/.test(opts)) return { format: "webp", isLegacy: false };
+      if (/(?:^|,)f(?:ormat)?=png(?:,|$)/.test(opts)) return { format: "png", isLegacy: true };
+      if (/(?:^|,)f(?:ormat)?=jpe?g(?:,|$)/.test(opts)) return { format: "jpeg", isLegacy: true };
+      if (/(?:^|,)f(?:ormat)?=gif(?:,|$)/.test(opts)) return { format: "gif", isLegacy: true };
+      if (/(?:^|,)f(?:ormat)?=auto(?:,|$)/.test(opts)) return { format: "cdn-auto", isLegacy: false };
+    }
+
+    // 4. Cloudinary path transforms (f_auto, f_webp, f_avif)
+    if (/(?:\/|,)f_avif(?:\/|,|$)/.test(pathname)) return { format: "avif", isLegacy: false };
+    if (/(?:\/|,)f_webp(?:\/|,|$)/.test(pathname)) return { format: "webp", isLegacy: false };
+    if (/(?:\/|,)f_auto(?:\/|,|$)/.test(pathname)) return { format: "cdn-auto", isLegacy: false };
+
+    // 5. Standard pathname extensions
     if (pathname.endsWith(".avif")) return { format: "avif", isLegacy: false };
     if (pathname.endsWith(".webp")) return { format: "webp", isLegacy: false };
+    if (pathname.endsWith(".jxl")) return { format: "jxl", isLegacy: false };
     if (pathname.endsWith(".svg")) return { format: "svg", isLegacy: false };
     if (pathname.endsWith(".png")) return { format: "png", isLegacy: true };
     if (pathname.endsWith(".jpg") || pathname.endsWith(".jpeg")) return { format: "jpeg", isLegacy: true };
@@ -184,6 +222,38 @@ function detectImageFormat(urlStr: string): { format: string; isLegacy: boolean 
     // Ignore
   }
   return { format: "auto", isLegacy: false };
+}
+
+export function detectImageFormat(
+  urlStr: string,
+  imgEl?: Element | null
+): { format: string; isLegacy: boolean } {
+  const parent = imgEl?.parentElement;
+  if (parent && parent.tagName?.toUpperCase() === "PICTURE") {
+    const sources =
+      typeof parent.querySelectorAll === "function"
+        ? Array.from(parent.querySelectorAll("source"))
+        : Array.from(parent.children ?? []).filter((c) => c.tagName?.toUpperCase() === "SOURCE");
+    for (const srcEl of sources) {
+      const typeAttr = (srcEl.getAttribute?.("type") ?? "").trim().toLowerCase();
+      if (typeAttr.includes("image/avif")) return { format: "avif", isLegacy: false };
+      if (typeAttr.includes("image/jxl")) return { format: "jxl", isLegacy: false };
+      if (typeAttr.includes("image/webp")) return { format: "webp", isLegacy: false };
+      if (typeAttr.includes("image/svg")) return { format: "svg", isLegacy: false };
+
+      const srcsetAttr = (srcEl.getAttribute?.("srcset") ?? "").trim();
+      if (srcsetAttr) {
+        const firstCandidate = srcsetAttr.split(",")[0]?.trim().split(/\s+/)[0] ?? "";
+        if (firstCandidate) {
+          const candidateFmt = detectImageUrlFormat(firstCandidate);
+          if (!candidateFmt.isLegacy && candidateFmt.format !== "unknown") {
+            return candidateFmt;
+          }
+        }
+      }
+    }
+  }
+  return detectImageUrlFormat(urlStr);
 }
 
 export function extractDomSeoSnapshot(
@@ -198,11 +268,40 @@ export function extractDomSeoSnapshot(
     origin = "";
   }
 
-  const title = (doc.title || doc.querySelector("title")?.textContent || "").trim();
+  const allDomTitleNodes =
+    typeof doc.querySelectorAll === "function" ? Array.from(doc.querySelectorAll("title")) : [];
+  const htmlTitleEls = getHtmlTitleElements(doc);
+  const firstHtmlTitleText = (
+    htmlTitleEls.find((el) => (el.textContent ?? "").trim().length > 0)?.textContent ??
+    htmlTitleEls[0]?.textContent ??
+    ""
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const title = (
+    htmlTitleEls.length > 0
+      ? firstHtmlTitleText || doc.title || ""
+      : allDomTitleNodes.length > 0
+        ? "" // Exclude <svg><title> when <head> has zero HTML <title> elements
+        : doc.title || ""
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+  const titleCount =
+    htmlTitleEls.length > 0 ? htmlTitleEls.length : allDomTitleNodes.length === 0 && title ? 1 : 0;
   const titleLength = Array.from(title).length;
   const titlePixelWidth = measureSerpPixelWidth(title, "title");
 
+  const descNodes =
+    typeof doc.querySelectorAll === "function"
+      ? Array.from(doc.querySelectorAll('meta[name="description" i]'))
+      : [];
+  const metaDescriptionCount = descNodes.length;
+  const firstNamedDesc =
+    descNodes.map((el) => (el.getAttribute("content") ?? "").trim()).find(Boolean) ?? "";
   const metaDescription =
+    firstNamedDesc ||
     getMetaContent(doc, 'meta[name="description" i]') ||
     getMetaContent(doc, 'meta[property="description" i]');
   const metaDescriptionLength = Array.from(metaDescription).length;
@@ -219,8 +318,12 @@ export function extractDomSeoSnapshot(
     }
   }
 
-  const metaRobots = getMetaContent(doc, 'meta[name="robots" i]');
-  const metaGooglebot = getMetaContent(doc, 'meta[name="googlebot" i]');
+  const metaRobots =
+    collectAllMetaContent(doc, 'meta[name="robots" i]') ||
+    getMetaContent(doc, 'meta[name="robots" i]');
+  const metaGooglebot =
+    collectAllMetaContent(doc, 'meta[name="googlebot" i]') ||
+    getMetaContent(doc, 'meta[name="googlebot" i]');
 
   const rawMetaRefresh = getMetaContent(doc, 'meta[http-equiv="refresh" i]');
   let metaRefresh: MetaRefreshInfo | null = null;
@@ -436,7 +539,7 @@ export function extractDomSeoSnapshot(
 
     const lazyAboveFoldWarning = inInitialViewport && loading === "lazy";
     const missingHighPriorityWarning = isLcpCandidate && fetchPriority !== "high";
-    const fmt = detectImageFormat(resolvedUrl);
+    const fmt = detectImageFormat(resolvedUrl, img);
 
     if (isMissingAlt) imageCounts.missingAlt++;
     if (isDecorative) imageCounts.decorative++;
@@ -502,9 +605,11 @@ export function extractDomSeoSnapshot(
     origin,
     capturedAt: Date.now(),
     title,
+    titleCount,
     titleLength,
     titlePixelWidth,
     metaDescription,
+    metaDescriptionCount,
     metaDescriptionLength,
     metaDescriptionPixelWidth,
     canonical,

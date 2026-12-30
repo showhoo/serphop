@@ -14,11 +14,11 @@ SerpHop: Technical SEO & Redirect Tracer
 Inspect technical SEO, trace full HTTP and client-side redirect chains, compare raw server HTML against rendered page content, and verify 2026 AI search crawler readiness in one click.
 
 Key Features:
-Complete Redirect & Header Waterfall — Trace 301, 302, 307, 308, HSTS browser upgrades, Meta Refresh, JavaScript redirects, and single-page app route transitions with exact millisecond timings, server IP, and toolbar status badges that stay intact even after long reading sessions.
+Complete Redirect & Header Waterfall — Trace 301, 302, 307, 308, HSTS browser upgrades, Meta Refresh, JavaScript redirects, and single-page app route transitions with exact millisecond timings, server IP, and toolbar status badges that stay intact even after long reading sessions, plus instant zero-reload header inspection on tabs that were already open before launching the inspector.
 HTTP Header vs. HTML Conflict Alerts — Instantly spot hidden indexing blockers such as X-Robots-Tag noindex headers overriding page meta tags, conflicting HTTP Link and HTML canonical URLs, missing HSTS headers, and uncached responses.
 Server HTML vs. Rendered Page Comparison — Compare 9 critical SEO signals between initial server HTML and the final rendered page, measure client-side rendering reliance percentage, and catch fatal indexing deadlocks before non-JavaScript crawlers miss your content.
 2026 AI Search & GEO Readiness — Verify path-specific access rules in robots.txt across 8 live AI search citation bots (including ChatGPT Search, Perplexity, Claude Search, Googlebot, and Bingbot) and 6 model training crawlers, validate /llms.txt and XML Sitemaps against soft-404 errors, and audit Schema.org JSON-LD entity trees.
-On-Page SEO, Live Core Web Vitals & Media Audit — Measure SERP title and description pixel widths with one-click copy buttons, audit multilingual HTML and HTTP Link hreflang clusters for missing self-references or conflicting codes, view live TTFB, LCP, CLS, and INP metrics with one-click in-page element highlighting, inspect H1–H6 heading hierarchy, filter headers and links instantly, run cancellable rate-limited broken link checks, and preview Open Graph and X social cards.
+On-Page SEO, Live SERP Preview, Core Web Vitals & Media Audit — Preview Google Desktop (600px) and Mobile (540px) search snippets live, measure title and description pixel widths with duplicate-tag warnings and one-click copy buttons, audit multilingual HTML and HTTP Link hreflang clusters for missing self-references or conflicting codes, view live TTFB, LCP, CLS, and INP metrics with one-click in-page element highlighting, inspect H1–H6 heading hierarchy, filter headers and links instantly, run cancellable rate-limited broken link checks, and preview Open Graph and X social cards in Auto, Light, or Dark theme.
 One-Click Bilingual Diagnostic Reports — Copy or save clean English or Simplified Chinese Markdown tickets, structured JSON snapshots, CSV tables, and curl reproduction commands for engineering teams and clients.
 
 How to Use:
@@ -66,7 +66,7 @@ English (with built-in Simplified Chinese localization)
 
 | Permission | Type | Justification |
 |------------|------|---------------|
-| `storage` | permissions | Stores temporary per-tab HTTP redirect chains in session storage so hop data is preserved when the background worker idles, and saves the user's UI language preference (`EN` / `zh-CN`) locally. |
+| `storage` | permissions | Stores temporary per-tab HTTP redirect chains in session storage so hop data is preserved when the background worker idles, and saves the user's UI language (`EN` / `zh-CN`) and theme (`Auto` / `Light` / `Dark`) preferences locally. |
 | `tabs` | permissions | Reads the active tab's URL and window ID to display its captured redirect chain, synchronize the persistent Side Panel when switching tabs, and update the per-tab HTTP status toolbar badge. |
 | `scripting` | permissions | Injects the on-page SEO extractor (`content-probe.js`) into tabs that were already open prior to installing or reloading the extension when the user opens the inspector. |
 | `webRequest` | permissions | Passively observes main-frame HTTP status codes (`301`, `302`, `307`, `308`, `200`, `404`, `500`), redirect `Location` targets, server IP addresses, and SEO response headers (`X-Robots-Tag`, `Link`, `Cache-Control`, `Strict-Transport-Security`) to render the redirect waterfall. |

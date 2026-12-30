@@ -12,11 +12,17 @@ import type {
   SsrDiffVerdict,
   SsrFetchMode,
 } from "../shared/types.js";
-import { countVisibleWordsFromText } from "./dom-extractor.js";
+import {
+  collectAllMetaContent,
+  countVisibleWordsFromText,
+  getHtmlTitleElements,
+} from "./dom-extractor.js";
 
 export interface ExtractedRawSignals {
   title: string;
+  titleCount: number;
   metaDescription: string;
+  metaDescriptionCount: number;
   canonical: string;
   metaRobots: string;
   hreflangs: Array<{ hreflang: string; href: string }>;
@@ -76,9 +82,20 @@ function extractSignalsViaDomParser(rawHtml: string, baseUrl: string): Extracted
   const parser = new DOMParser();
   const doc = parser.parseFromString(rawHtml, "text/html");
 
-  const title = (doc.querySelector("title")?.textContent ?? "").replace(/\s+/g, " ").trim();
+  const htmlTitleEls = getHtmlTitleElements(doc);
+  const title = (
+    htmlTitleEls.find((el) => (el.textContent ?? "").trim().length > 0)?.textContent ??
+    htmlTitleEls[0]?.textContent ??
+    ""
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+  const titleCount = htmlTitleEls.length;
+
+  const descNodes = Array.from(doc.querySelectorAll('meta[name="description" i]'));
+  const metaDescriptionCount = descNodes.length;
   const metaDescription = (
-    doc.querySelector('meta[name="description" i]')?.getAttribute("content") ??
+    descNodes.map((el) => (el.getAttribute("content") ?? "").trim()).find(Boolean) ??
     doc.querySelector('meta[property="description" i]')?.getAttribute("content") ??
     ""
   ).trim();
@@ -87,8 +104,8 @@ function extractSignalsViaDomParser(rawHtml: string, baseUrl: string): Extracted
   const canonical = resolveMaybeUrl(rawCanon, baseUrl);
 
   const robotsParts = [
-    doc.querySelector('meta[name="robots" i]')?.getAttribute("content") ?? "",
-    doc.querySelector('meta[name="googlebot" i]')?.getAttribute("content") ?? "",
+    collectAllMetaContent(doc, 'meta[name="robots" i]'),
+    collectAllMetaContent(doc, 'meta[name="googlebot" i]'),
   ]
     .map((s) => s.trim())
     .filter(Boolean);
@@ -128,7 +145,9 @@ function extractSignalsViaDomParser(rawHtml: string, baseUrl: string): Extracted
 
   return {
     title,
+    titleCount,
     metaDescription,
+    metaDescriptionCount,
     canonical,
     metaRobots,
     hreflangs,
@@ -178,24 +197,49 @@ function stripTags(htmlFragment: string): string {
  */
 function extractSignalsPureFallback(rawHtml: string, baseUrl: string): ExtractedRawSignals {
   const withoutComments = rawHtml.replace(/<!--[\s\S]*?-->/g, "");
+  // Exclude <svg>, <script>, <style>, <noscript>, <template> before matching HTML <title> tags
+  const withoutSvgAndScripts = withoutComments.replace(
+    /<(svg|script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi,
+    " "
+  );
 
-  const titleMatch = withoutComments.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
-  const title = titleMatch?.[1] ? stripTags(titleMatch[1]) : "";
+  let title = "";
+  let titleCount = 0;
+  const titleRe = /<title\b[^>]*>([\s\S]*?)<\/title>/gi;
+  let tm: RegExpExecArray | null;
+  while ((tm = titleRe.exec(withoutSvgAndScripts)) !== null) {
+    titleCount++;
+    const candidate = stripTags(tm[1] ?? "");
+    if (!title && candidate) {
+      title = candidate;
+    }
+  }
 
   let metaDescription = "";
+  let propDescription = "";
+  let metaDescriptionCount = 0;
   const robotsParts: string[] = [];
   const metaRe = /<meta\b[^>]*>/gi;
   let mm: RegExpExecArray | null;
-  while ((mm = metaRe.exec(withoutComments)) !== null) {
+  while ((mm = metaRe.exec(withoutSvgAndScripts)) !== null) {
     const attrs = parseAttributesFromTag(mm[0]);
-    const name = (attrs.name || attrs.property || "").toLowerCase();
+    const rawName = (attrs.name || "").toLowerCase();
+    const rawProp = (attrs.property || "").toLowerCase();
     const content = (attrs.content || "").trim();
-    if (!metaDescription && name === "description") {
-      metaDescription = content;
+    if (rawName === "description") {
+      metaDescriptionCount++;
+      if (!metaDescription && content) {
+        metaDescription = content;
+      }
+    } else if (!propDescription && rawProp === "description" && content) {
+      propDescription = content;
     }
-    if ((name === "robots" || name === "googlebot") && content) {
+    if ((rawName === "robots" || rawName === "googlebot") && content) {
       robotsParts.push(content);
     }
+  }
+  if (!metaDescription && propDescription) {
+    metaDescription = propDescription;
   }
 
   let canonical = "";
@@ -255,7 +299,9 @@ function extractSignalsPureFallback(rawHtml: string, baseUrl: string): Extracted
 
   return {
     title,
+    titleCount,
     metaDescription,
+    metaDescriptionCount,
     canonical,
     metaRobots: robotsParts.join(", "),
     hreflangs,

@@ -103,6 +103,32 @@ export function renderRedirectsTab(
       : null,
   ]);
 
+  const liveProbeNoticeCard =
+    session?.isLiveProbed || hops.length === 0
+      ? el("div", { className: "card card-warn live-probe-banner" }, [
+          el("div", { className: "toolbar-row" }, [
+            el("div", { className: "filter-group" }, [
+              session?.isLiveProbed
+                ? el("span", { className: "pill pill-accent" }, [t(loc, "liveProbedBadge")])
+                : null,
+              el("span", {}, [
+                session?.isLiveProbed ? t(loc, "liveProbedNotice") : t(loc, "untrackedTabNotice"),
+              ]),
+            ]),
+            el(
+              "button",
+              {
+                type: "button",
+                id: "btn-reload-trace-hops",
+                className: "btn btn-xs btn-accent",
+                onClick: () => void ctx.onReloadTabToTrace(),
+              },
+              [t(loc, "reloadToTraceBtn")]
+            ),
+          ]),
+        ])
+      : null;
+
   // 2. Hop-by-Hop Waterfall
   const maxLatency = Math.max(1, ...hops.map((h) => h.latencyMs || 1));
   const hopNodes = hops.map((hop) => {
@@ -117,6 +143,9 @@ export function renderRedirectsTab(
     });
 
     const metaBadges: HTMLElement[] = [];
+    if (session?.isLiveProbed) {
+      metaBadges.push(el("span", { className: "pill pill-accent" }, [t(loc, "liveProbedBadge")]));
+    }
     if (hop.ip) {
       metaBadges.push(el("span", { className: "pill pill-neutral" }, [`IP ${hop.ip}`]));
     }
@@ -263,6 +292,11 @@ export function renderRedirectsTab(
 
   mountSafeChildren(
     container,
-    el("div", { className: "panel-inner" }, [toolbarCard, ...hopNodes, conflictsSection])
+    el("div", { className: "panel-inner" }, [
+      toolbarCard,
+      liveProbeNoticeCard,
+      ...hopNodes,
+      conflictsSection,
+    ])
   );
 }

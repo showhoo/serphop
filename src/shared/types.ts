@@ -4,6 +4,8 @@
 
 export type UiLocale = "en" | "zh-CN";
 
+export type UiTheme = "auto" | "light" | "dark";
+
 export type HopKind =
   | "server_redirect"
   | "hsts_upgrade"
@@ -78,6 +80,7 @@ export interface TabHopSession {
   totalLatencyMs: number;
   updatedAt: number;
   htmlNoindex?: boolean;
+  isLiveProbed?: boolean;
   spaNavCount: number;
   pendingClientSignal?: ClientRedirectSignal;
   activeRequest?: ActiveRequestTracker;
@@ -174,9 +177,11 @@ export interface DomSeoSnapshot {
   origin: string;
   capturedAt: number;
   title: string;
+  titleCount: number;
   titleLength: number;
   titlePixelWidth: number;
   metaDescription: string;
+  metaDescriptionCount: number;
   metaDescriptionLength: number;
   metaDescriptionPixelWidth: number;
   canonical: string;

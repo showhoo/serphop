@@ -6,8 +6,20 @@
  */
 import { parseRobotsTxt } from "../analyzers/robots-parser.js";
 import { isHttpUrl } from "../shared/browser-api.js";
-import { MAX_FETCH_BODY_BYTES } from "../shared/constants.js";
-import type { GeoResourceBundle, RawFetchedResource } from "../shared/types.js";
+import {
+  IMPORTANT_SEO_HEADERS,
+  MAX_FETCH_BODY_BYTES,
+  MAX_HEADER_VALUE_LEN,
+} from "../shared/constants.js";
+import type {
+  GeoResourceBundle,
+  HttpHeaderEntry,
+  RawFetchedResource,
+  RedirectHop,
+  TabHopSession,
+} from "../shared/types.js";
+
+const IMPORTANT_HEADER_SET = new Set<string>(IMPORTANT_SEO_HEADERS);
 
 /**
  * Reads a fetch Response body via streaming chunks up to `maxBytes` (default 2 MB).
@@ -295,4 +307,136 @@ export async function checkSingleLinkStatus(
       };
     }
   }
+}
+
+/**
+ * Zero-Reload Live HTTP Header Fallback for tabs opened prior to extension installation
+ * or restored from a previous browser session where `SessionStore` has no webRequest history.
+ * Runs a fast timeout-guarded `HEAD` (falling back to streaming-aborted `GET` on `405/501/403`
+ * or `HEAD` rejection) with `cache: "no-store"`, returning a synthetic `TabHopSession`
+ * marked `isLiveProbed: true`.
+ */
+export async function probeLiveUrlHeaders(
+  targetUrl: string,
+  tabId = -1,
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs = 6000
+): Promise<TabHopSession | null> {
+  if (!isHttpUrl(targetUrl)) {
+    return null;
+  }
+
+  const runHeaderProbe = async (
+    method: "HEAD" | "GET"
+  ): Promise<{
+    res: Response;
+    method: "HEAD" | "GET";
+    startedAt: number;
+    endedAt: number;
+    latencyMs: number;
+  }> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const startedAt = Date.now();
+    const t0 = typeof performance !== "undefined" ? performance.now() : startedAt;
+    try {
+      const res = await fetchImpl(targetUrl, {
+        method,
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "follow",
+        signal: controller.signal,
+        headers: {
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        },
+      });
+      const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
+      const latencyMs = Math.max(0, Math.round(t1 - t0));
+      const endedAt = startedAt + latencyMs;
+      if (method === "GET") {
+        // Cancel streaming body immediately after capturing status & response headers
+        void res.body?.cancel().catch(() => {});
+      }
+      return { res, method, startedAt, endedAt, latencyMs };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let outcome: Awaited<ReturnType<typeof runHeaderProbe>> | null = null;
+  try {
+    const headAttempt = await runHeaderProbe("HEAD");
+    if (
+      headAttempt.res.status === 405 ||
+      headAttempt.res.status === 501 ||
+      headAttempt.res.status === 403
+    ) {
+      try {
+        outcome = await runHeaderProbe("GET");
+      } catch {
+        outcome = headAttempt;
+      }
+    } else {
+      outcome = headAttempt;
+    }
+  } catch {
+    try {
+      outcome = await runHeaderProbe("GET");
+    } catch {
+      return null;
+    }
+  }
+
+  if (!outcome || outcome.res.status <= 0) {
+    return null;
+  }
+
+  const { res, method, startedAt, endedAt, latencyMs } = outcome;
+  const finalUrl = res.url || targetUrl;
+  const responseHeaders: HttpHeaderEntry[] = [];
+  const importantHeaders: Record<string, string> = {};
+
+  res.headers.forEach((rawVal, rawName) => {
+    const truncatedVal =
+      rawVal.length > MAX_HEADER_VALUE_LEN
+        ? rawVal.slice(0, MAX_HEADER_VALUE_LEN) + "…"
+        : rawVal;
+    responseHeaders.push({ name: rawName, value: truncatedVal });
+
+    const lower = rawName.toLowerCase();
+    if (IMPORTANT_HEADER_SET.has(lower)) {
+      importantHeaders[lower] = importantHeaders[lower]
+        ? `${importantHeaders[lower]}, ${truncatedVal}`
+        : truncatedVal;
+    }
+  });
+
+  const finalHop: RedirectHop = {
+    index: 0,
+    requestId: `live-probe-${startedAt}`,
+    kind: "final",
+    url: finalUrl,
+    method,
+    statusCode: res.status,
+    statusLine: res.statusText ? `HTTP ${res.status} ${res.statusText}` : `HTTP ${res.status}`,
+    fromCache: false,
+    isHstsUpgrade: false,
+    startedAt,
+    endedAt,
+    latencyMs,
+    responseHeaders,
+    importantHeaders,
+  };
+
+  return {
+    tabId,
+    initialUrl: targetUrl,
+    currentUrl: finalUrl,
+    hops: [finalHop],
+    truncated: false,
+    totalLatencyMs: latencyMs,
+    updatedAt: endedAt,
+    isLiveProbed: true,
+    spaNavCount: 0,
+  };
 }

@@ -28,7 +28,8 @@ import { SessionStore } from "../src/background/session-store.js";
 import { computeSsrCsrDiff } from "../src/content/ssr-differ.js";
 import type { DomSeoSnapshot } from "../src/shared/types.js";
 
-const TEMP_E2E_DIR = "E:\\agent\\Temp\\serphop-e2e";
+const TEMP_E2E_ROOT = "E:\\agent\\Temp\\serphop-e2e";
+const TEMP_E2E_DIR = path.join(TEMP_E2E_ROOT, "fixture-reports");
 
 describe("Local HTTP Fixture Server End-to-End Pipeline Integration", () => {
   let server: http.Server;
@@ -137,6 +138,13 @@ describe("Local HTTP Fixture Server End-to-End Pipeline Integration", () => {
   after(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     fs.rmSync(TEMP_E2E_DIR, { recursive: true, force: true });
+    try {
+      if (fs.existsSync(TEMP_E2E_ROOT) && fs.readdirSync(TEMP_E2E_ROOT).length === 0) {
+        fs.rmdirSync(TEMP_E2E_ROOT);
+      }
+    } catch {
+      // Ignore if sibling browser-e2e test is still active; its finally block cleans TEMP_E2E_ROOT
+    }
   });
 
   it("exercises redirect hop chain, geo-fetcher, soft-404 llms rejection, SSR vs CSR trap, link probe, and exporters", async () => {
@@ -265,9 +273,11 @@ describe("Local HTTP Fixture Server End-to-End Pipeline Integration", () => {
       origin: baseUrl,
       capturedAt: Date.now(),
       title: "Hydrated App Title",
+      titleCount: 1,
       titleLength: 18,
       titlePixelWidth: 165,
       metaDescription: "Hydrated description",
+      metaDescriptionCount: 1,
       metaDescriptionLength: 20,
       metaDescriptionPixelWidth: 130,
       canonical: `${baseUrl}/csr-trap`,
