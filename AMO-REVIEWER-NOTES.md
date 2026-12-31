@@ -55,3 +55,20 @@ Because SerpHop inspects untrusted third-party webpages (whose `<title>`, `<meta
   - The current page URL itself (to compare raw SSR HTML against the live hydrated DOM)
   - Outbound links on the current page **only** when the user explicitly clicks **"Check Broken Links (5 req/s)"** (with an instant **Stop** cancellation button).
 - Redirect chains are stored ephemerally in `browser.storage.session` (cleared automatically on tab close via `tabs.onRemoved` and upon browser exit). Only the UI language (`en` / `zh-CN`) and theme (`auto` / `light` / `dark`) preferences are stored in `browser.storage.local`.
+
+---
+
+## 4. 30-Second Functional Testing & Permission Justifications
+
+### Quick Reviewer Test Checklist
+1. Install `serphop-firefox-0.1.0.xpi` in Firefox 140+ (or Firefox for Android 142+).
+2. Visit any webpage (e.g., `https://isot.si/serphop/` or a URL that redirects `http://` → `https://`) and observe the live 4-character toolbar badge (`200`, `301`, `301²`, `NOIX`, etc.).
+3. Click the **SerpHop** toolbar icon (or press `Alt+Shift+S`) to inspect all 6 tabs: **Overview** (live Google Desktop/Mobile SERP preview, pixel meters, Core Web Vitals with **Locate** highlighting), **Hops & Headers** (redirect waterfall & HTTP vs. HTML conflict alerts), **SSR vs CSR** (9-signal inert `DOMParser` diff), **GEO & Schema** (RFC 9309 rules for 14 AI bots, `/llms.txt`, `sitemap.xml`, JSON-LD `@graph`), **Outline & Links** (H1–H6 tree + cancellable 5 req/s broken link checker), and **Media & Social**.
+4. Click **Sidebar** to dock the inspector in Firefox's persistent sidebar, or click **Export** to copy/save Markdown, JSON, CSV, or `curl -IL` diagnostics without requesting the `downloads` permission.
+
+### Permission Justifications
+- `storage`: Persists per-tab redirect waterfalls ephemerally in `browser.storage.session` across MV3 background suspension (60-tab LRU, cleared on tab close) and saves UI language (`en`/`zh-CN`) and theme (`auto`/`light`/`dark`) locally.
+- `tabs`: Reads the active tab's URL/ID to display captured redirect chains, synchronize the sidebar when switching tabs, and update the per-tab HTTP status badge.
+- `scripting`: Injects `content-probe.js` into tabs that were already open prior to installing or reloading the extension when the user opens the inspector.
+- `webRequest` & `webNavigation`: Passively observes main-frame HTTP redirect status codes (`301`/`302`/`303`/`307`/`308`), server IPs, SEO response headers (`X-Robots-Tag`, `Link`, `Strict-Transport-Security`, `Cache-Control`), client Meta/JS redirects, and SPA `history.pushState` transitions.
+- `host_permissions` (`http://*/*`, `https://*/*`): Required because SerpHop audits technical SEO headers, raw server HTML vs. live DOM, `/robots.txt`, `/llms.txt`, and XML sitemaps across arbitrary public, staging, or localhost websites chosen by the user.

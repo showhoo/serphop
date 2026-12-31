@@ -1,0 +1,58 @@
+{
+  "slug": "serphop",
+  "categories": {
+    "firefox": [
+      "web-development",
+      "search-tools"
+    ],
+    "android": [
+      "web-development",
+      "search-tools"
+    ]
+  },
+  "tags": [
+    "privacy",
+    "search",
+    "dark mode"
+  ],
+  "name": {
+    "en-US": "SerpHop: Technical SEO & Redirect Tracer",
+    "zh-CN": "SerpHop 搜跃：技术 SEO 审计与 HTTP 跳转追踪"
+  },
+  "summary": {
+    "en-US": "1-click technical SEO audit, lossless HTTP/JS/SPA redirect path tracer, 9-signal SSR vs CSR semantic differ, live CWV element locator, and 2026 AI/GEO readiness inspector. 100% local, zero telemetry.",
+    "zh-CN": "一键技术 SEO 深度体检、三层无损 HTTP/JS/SPA 重定向链与响应头冲突追踪、9 项 SSR 与 CSR 语义对比、实时 CWV 元素定位及 2026 AI/GEO 就绪度审计。100% 本地运行，零遥测。"
+  },
+  "homepage": {
+    "en-US": "https://isot.si/serphop/",
+    "zh-CN": "https://isot.si/zh/serphop/"
+  },
+  "support_url": {
+    "en-US": "https://github.com/showhoo/serphop/issues",
+    "zh-CN": "https://github.com/showhoo/serphop/issues"
+  },
+  "support_email": {
+    "en-US": "hello@isot.si",
+    "zh-CN": "hello@isot.si"
+  },
+  "version": {
+    "license": "MIT",
+    "approval_notes": "Reviewer notes — SerpHop 0.1.0 (serphop@isot.si).\n\n1. Reproducible Unminified Build From Source:\nAll JavaScript inside dist-firefox/ is compiled directly by TypeScript (`tsc`) as unminified, human-readable ES2022 code (zero minification, zero obfuscation, zero native C++/Python dependencies). `content-probe.js` is stitched into an unminified self-contained IIFE.\nTo reproduce dist-extension/serphop-firefox-0.1.0.xpi on Linux/macOS/Windows with Node.js >= 22.0.0:\n  npm ci\n  npm run ext:build\n(Or run `npm run check` to execute typecheck, all 36 tests, static AMO compliance checks, and archive packaging.)\nSee AMO-REVIEWER-NOTES.md in the source archive for full source-to-output mapping.\n\n2. 30-Second Functional Testing:\n• Install the add-on in Firefox 140+ (or Firefox for Android 142+).\n• Visit any website (e.g., https://isot.si/serphop/ or an HTTP-to-HTTPS redirecting URL) and observe the 4-character live status badge (200 / 301 / 301² / NOIX).\n• Click the SerpHop toolbar icon (or press Alt+Shift+S) to inspect all 6 tabs: Overview (live Google SERP preview, pixel meters, Core Web Vitals with 1-click Locate), Hops & Headers (multi-hop waterfall, HSTS 307 classification, X-Robots-Tag / Link Canonical conflict detection), SSR vs CSR (9-signal inert DOMParser diff), GEO & Schema (RFC 9309 robots.txt rules for 14 AI crawlers, /llms.txt, sitemap.xml, JSON-LD @graph), Outline & Links (headings + cancellable 5 req/s broken link checker), and Media & Social.\n• Click Sidebar to open the persistent Firefox sidebar (invoked synchronously inside the click gesture), or click Export to copy/save Markdown, JSON, CSV, or curl -IL reports without requesting the `downloads` permission.\n\n3. Privacy, Zero-XSS & Permissions:\n• 100% local & zero telemetry: declares data_collection_permissions: { required: [\"none\"] }. Zero analytics, zero accounts, zero calls to isot.si or third-party servers. Outbound requests strictly target the inspected site's own origin (/robots.txt, /llms.txt, /llms-full.txt, sitemap.xml, current URL for SSR diff) or page links only when the user clicks Check Broken Links.\n• Zero eval(), zero new Function(), zero innerHTML/outerHTML/insertAdjacentHTML/document.write; all UI DOM nodes are built via src/shared/dom-safe.ts (createElement + textContent).\n• storage: ephemeral per-tab redirect waterfalls in storage.session (60-tab LRU, cleared on tab close) plus local UI language/theme preferences.\n• tabs & webRequest & webNavigation: passively observe main-frame HTTP redirect chains, status codes, SEO headers (X-Robots-Tag, Link, HSTS, Cache-Control), client Meta/JS redirects, and SPA pushState transitions.\n• scripting & http(s)://*/*: inspect on-page SEO signals and inject content-probe.js on already-open tabs across arbitrary public, staging, or localhost URLs audited by the user.",
+    "release_notes": {
+      "en-US": "• Initial public release of SerpHop v0.1.0 (serphop@isot.si) for Firefox 140+ (Desktop & Android 142+).\n• 3-layer lossless HTTP, HSTS 307, Meta Refresh, JS client redirect & SPA pushState tracer with 4-character toolbar badges and zero-reload live header fallback.\n• HTTP Header vs. HTML cross-audit (scoped X-Robots-Tag, RFC 8288 HTTP Link canonical/hreflang, HSTS, bfcache).\n• 9-signal raw SSR HTML vs. hydrated CSR DOM semantic differ via inert DOMParser.\n• 2026 AI Search / GEO inspector: RFC 9309 robots.txt evaluator for 14 AI crawlers, Soft-404-safe /llms.txt & XML sitemap validator, JSON-LD @graph auditor, live CWV element locator, and 1-click Markdown/JSON/CSV/curl export.",
+      "zh-CN": "• 搜跃 SerpHop v0.1.0（serphop@isot.si）首个公开发布版，原生支持 Firefox 140+（桌面端与 Android 142+）。\n• 三层无损重定向链路追踪（HTTP 301/302/307 HSTS、Meta Refresh、JS 跳转与 SPA pushState），支持 4 字符实时徽章与已开标签页零刷新响应头探测。\n• HTTP 响应头与 HTML 交叉冲突审计（按爬虫作用域隔离 X-Robots-Tag、RFC 8288 Link Canonical/hreflang、HSTS 与缓存策略）。\n• 基于惰性 DOMParser 的 9 项 SSR 原始 HTML 与 CSR 渲染后 DOM 语义对比。\n• 2026 AI 搜索 / GEO 就绪审计：RFC 9309 精准评估 14 大 AI 爬虫、防 Soft-404 的 /llms.txt 与 XML Sitemap 校验、JSON-LD @graph 树审计、实时 CWV 页面定位与一键导出。"
+    },
+    "compatibility": [
+      "firefox",
+      "android"
+    ]
+  },
+  "description": {
+    "en-US": "Audit technical SEO, trace lossless multi-hop HTTP/JS/SPA redirect chains, compare raw SSR HTML against hydrated CSR DOM, and verify 2026 AI Search / GEO crawler readiness in one click — 100% locally with zero telemetry.\n\nSerpHop unifies on-page SEO auditing, redirect waterfall tracing, SSR vs. CSR semantic diffing, live Core Web Vitals element locating, and AI crawler inspection inside a lightweight (< 180 KiB), unminified MV3 extension for Firefox 140+ (Desktop & Android 142+).\n\nKey Capabilities\n• 3-Layer Lossless Redirect & Header Waterfall: Traces 301/302/303/307/308 server redirects, synthetic 307 HSTS browser upgrades, Meta Refresh, short-dwell JS client redirects, and SPA pushState transitions with per-hop latency, server IP, and 4-character dynamic toolbar badges (200 / 301 / 301² / META / JS / NOIX / 404). Persists waterfalls in storage.session across background suspension and supports zero-reload live header probing on pre-opened tabs.\n• HTTP Header vs. HTML Cross-Audit: Catches bot-scoped X-Robots-Tag noindex overrides without cross-crawler bleeding, RFC 8288 HTTP Link vs. HTML canonical conflicts, missing HSTS headers, and bfcache-blocking Cache-Control: no-store.\n• 9-Signal Raw SSR HTML vs. Hydrated CSR DOM Differ: Parses raw server HTML offline with an inert DOMParser and compares title (excluding inline SVG titles), description, canonical, multi-tag meta robots (catching fatal SSR noindex + CSR index deadlocks), hreflang, H1–H6 outline, visible words & CSR reliance percentage, crawlable links, and CSR-injected JSON-LD across Same-Origin or Clean Crawler (No Cookies) modes.\n• 2026 AI Search / GEO & JSON-LD @graph Inspector: Evaluates RFC 9309 /robots.txt rules against the exact current URL for 8 live AI retrieval bots (OAI-SearchBot, ChatGPT-User, PerplexityBot, Perplexity-User, Claude-SearchBot, Claude-User, Googlebot, Bingbot) and 6 model training crawlers (GPTBot, ClaudeBot, Google-Extended, CCBot, Applebot-Extended, Bytespider). Validates /llms.txt, /llms-full.txt, and XML sitemaps with SPA Soft-404 protection and a 2 MB streaming memory cap.\n• On-Page SEO, Live SERP Preview, CWV & 1-Click Export: Live Google Desktop (600px) and Mobile (540px) SERP previews with Canvas 2D pixel meters, live TTFB/LCP/CLS/INP with deep-DOM Locate highlighting, cancellable 5 req/s broken link checker, Auto/Light/Dark themes, EN/zh-CN UI switch, persistent Sidebar mode, and zero-downloads-permission export to Markdown, JSON, CSV, and POSIX curl -IL snippets.\n\nPrivacy & Security\n• 100% local execution with zero telemetry, zero analytics, zero user accounts, and zero external API servers.\n• Zero eval(), zero new Function(), zero innerHTML assignments, and strict extension CSP.\n• Never requests downloads, cookies, history, or webRequestBlocking permissions.\n\nDocumentation & MIT Source\n• Product Page: https://isot.si/serphop/\n• Privacy Policy: https://isot.si/serphop/privacy/\n• GitHub Repository: https://github.com/showhoo/serphop",
+    "zh-CN": "一键完成技术 SEO 体检、三层无损 HTTP/JS/SPA 重定向链路追踪、SSR 原始 HTML 与 CSR 渲染后 DOM 的 9 项语义对比，以及 2026 AI 搜索 / GEO 爬虫就绪审计——全程 100% 本地运行，零遥测、零账号。\n\n搜跃 SerpHop 将页面级 SEO 审计、多跳重定向瀑布流、SSR/CSR 差异诊断、实时 Core Web Vitals 元素定位与 AI 爬虫规则校验集成于轻量（< 180 KiB）、未压缩可审计的 MV3 扩展中，原生支持 Firefox 140+（桌面端与 Android 142+）。\n\n核心特性\n• 三层无损重定向与响应头追踪：完整记录 301/302/303/307/308 服务端跳转、浏览器 307 HSTS 强制升级、Meta Refresh、客户端 JS 跳转与 SPA pushState 路由切换，附逐跳耗时、服务器 IP 与 4 字符动态工具栏徽章（200 / 301 / 301² / META / JS / NOIX / 404）。数据串行写入 storage.session 防后台挂起丢失，并支持对已打开标签页零刷新探测响应头。\n• HTTP 响应头 vs. HTML 交叉冲突审计：按爬虫作用域严格隔离多条 X-Robots-Tag，精准捕获隐藏 noindex 拦截、RFC 8288 HTTP Link 与 HTML Canonical 冲突、HTTPS 缺失 HSTS 及影响 bfcache 的 Cache-Control: no-store。\n• 9 项 SSR 原始 HTML 与 CSR 渲染语义对比：采用惰性 DOMParser 离线解析原始 HTML，在「同源登录态」与「纯净爬虫（无 Cookie）」双视角下对比标题（排除内联 SVG title）、描述、Canonical、多标签 Meta Robots（捕获致命 SSR noindex + CSR index 死锁）、hreflang、H1–H6 标题树、可见词数与 CSR 依赖度占比、可抓取链接及客户端注入的 JSON-LD。\n• 2026 AI 搜索 / GEO 与 JSON-LD @graph 审计：严格按 RFC 9309 规范基于当前完整 URL 评估 8 个实时 AI 检索引用爬虫（OAI-SearchBot、ChatGPT-User、PerplexityBot、Perplexity-User、Claude-SearchBot、Claude-User、Googlebot、Bingbot）与 6 个模型训练爬虫（GPTBot、ClaudeBot、Google-Extended、CCBot、Applebot-Extended、Bytespider），并自带 SPA 软 404 防护与 2 MB 流式上限校验 /llms.txt 与 XML Sitemap。\n• SERP 实时预览、实时 CWV 与一键导出：内置 Google 桌面（600px）/移动（540px）像素级预览、TTFB/LCP/CLS/INP 实时采集与页面高亮定位、可随时取消的 5 req/s 死链检查、自动/浅色/深色三态主题、中英双语即时切换、侧边栏常驻，以及免 downloads 权限的一键导出（Markdown 诊断单、JSON 快照、CSV 表格与 curl -IL 复现命令）。\n\n隐私与安全架构\n• 100% 本地运行，零遥测、零统计埋点、零云端账号。\n• 零 eval()、零 new Function()、零 innerHTML 赋值，执行严格 CSP 策略。\n• 不申请 downloads、cookies、history 或 webRequestBlocking 权限。\n\n文档与开源源码（MIT 协议）\n• 产品主页：https://isot.si/zh/serphop/\n• 隐私政策：https://isot.si/zh/serphop/privacy/\n• GitHub 仓库：https://github.com/showhoo/serphop"
+  },
+  "privacy_policy": {
+    "en-US": "SerpHop operates 100% locally inside your browser. It collects zero personal data, telemetry, analytics, or browsing history, and never contacts isot.si or any third-party backend. Network requests are limited strictly to the currently audited website's own origin (/robots.txt, /llms.txt, /llms-full.txt, sitemap.xml, and raw HTML for SSR vs. CSR diffing) or page links only when you explicitly run the broken link checker. Redirect waterfalls stay ephemerally in browser.storage.session and clear automatically when tabs close. Full policy: https://isot.si/serphop/privacy/",
+    "zh-CN": "搜跃 SerpHop 100% 在你的本地浏览器中运行，不收集任何个人数据、遥测、统计埋点或浏览历史，也绝不连接 isot.si 或任何第三方服务器。扩展发起的网络请求仅限于当前被审计站点自身源站（/robots.txt、/llms.txt、/llms-full.txt、sitemap.xml 与用于 SSR/CSR 对比的当前页面原始 HTML），或在你主动点击死链检查时探测当前页链接。重定向链路仅暂存于 browser.storage.session 并在关闭标签页时自动清除。完整隐私政策：https://isot.si/zh/serphop/privacy/"
+  }
+}
