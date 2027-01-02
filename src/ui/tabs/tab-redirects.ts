@@ -3,6 +3,7 @@
  * HTTP Header vs HTML Conflict Alerts, Expandable Response Headers, and 1-Click `curl -IL` Copy.
  */
 import { buildCurlSnippet, exportCsvRedirects } from "../../analyzers/report-exporter.js";
+import { parsePageAiDirectives } from "../../analyzers/robots-parser.js";
 import { IMPORTANT_SEO_HEADERS } from "../../shared/constants.js";
 import { el, mountSafeChildren } from "../../shared/dom-safe.js";
 import { pickText, t } from "../../shared/i18n.js";
@@ -160,9 +161,21 @@ export function renderRedirectsTab(
       metaBadges.push(el("span", { className: "pill pill-ok" }, ["HSTS"]));
     }
     if (hop.importantHeaders["x-robots-tag"]) {
-      const xRobotsText = `X-Robots: ${hop.importantHeaders["x-robots-tag"]}`;
+      const xRobotsVal = hop.importantHeaders["x-robots-tag"];
+      const xRobotsText = `X-Robots: ${xRobotsVal}`;
+      const directives = parsePageAiDirectives("", "", xRobotsVal);
+      const isCrit = directives.noindex || directives.nosnippet || directives.maxSnippetZero;
+      const isWarn =
+        directives.noai ||
+        directives.noimageai ||
+        /(?:^|[\s,;:])(?:nofollow|noarchive|unavailable_after)(?:$|[\s,;:])/i.test(xRobotsVal);
+      const xRobotsPillClass = isCrit
+        ? "pill pill-crit"
+        : isWarn
+          ? "pill pill-warn"
+          : "pill pill-ok";
       metaBadges.push(
-        el("span", { className: "pill pill-crit", title: xRobotsText }, [xRobotsText])
+        el("span", { className: xRobotsPillClass, title: xRobotsText }, [xRobotsText])
       );
     }
 

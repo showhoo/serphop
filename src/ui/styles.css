@@ -22,6 +22,8 @@
 
   --accent-light: #0284c7;
   --accent-dark: #38bdf8;
+  --accent-fg-light: #ffffff;
+  --accent-fg-dark: #0b1120;
   --accent-bg-light: #e0f2fe;
   --accent-bg-dark: #0c4a6e;
 
@@ -51,6 +53,7 @@
   --fg-muted: var(--fg-muted-light);
   --border-color: var(--border-light);
   --accent: var(--accent-light);
+  --accent-fg: var(--accent-fg-light);
   --accent-bg: var(--accent-bg-light);
   --ok-fg: var(--ok-fg-light);
   --ok-bg: var(--ok-bg-light);
@@ -75,6 +78,7 @@
     --fg-muted: var(--fg-muted-dark);
     --border-color: var(--border-dark);
     --accent: var(--accent-dark);
+    --accent-fg: var(--accent-fg-dark);
     --accent-bg: var(--accent-bg-dark);
     --ok-fg: var(--ok-fg-dark);
     --ok-bg: var(--ok-bg-dark);
@@ -95,6 +99,7 @@
     --fg-muted: light-dark(var(--fg-muted-light), var(--fg-muted-dark));
     --border-color: light-dark(var(--border-light), var(--border-dark));
     --accent: light-dark(var(--accent-light), var(--accent-dark));
+    --accent-fg: light-dark(var(--accent-fg-light), var(--accent-fg-dark));
     --accent-bg: light-dark(var(--accent-bg-light), var(--accent-bg-dark));
     --ok-fg: light-dark(var(--ok-fg-light), var(--ok-fg-dark));
     --ok-bg: light-dark(var(--ok-bg-light), var(--ok-bg-dark));
@@ -115,6 +120,7 @@
   --fg-muted: var(--fg-muted-light);
   --border-color: var(--border-light);
   --accent: var(--accent-light);
+  --accent-fg: var(--accent-fg-light);
   --accent-bg: var(--accent-bg-light);
   --ok-fg: var(--ok-fg-light);
   --ok-bg: var(--ok-bg-light);
@@ -134,6 +140,7 @@
   --fg-muted: var(--fg-muted-dark);
   --border-color: var(--border-dark);
   --accent: var(--accent-dark);
+  --accent-fg: var(--accent-fg-dark);
   --accent-bg: var(--accent-bg-dark);
   --ok-fg: var(--ok-fg-dark);
   --ok-bg: var(--ok-bg-dark);
@@ -388,7 +395,7 @@ details.compact-details > summary:focus-visible {
 .btn-accent {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--accent-fg);
 }
 
 .btn-xs {
@@ -468,6 +475,11 @@ details.compact-details > summary:focus-visible {
   letter-spacing: 0.03em;
   color: var(--fg-muted);
   margin: 0 0 6px;
+}
+
+.section-title > .pill,
+.section-title > .filter-group {
+  flex-shrink: 0;
 }
 
 .score-banner {

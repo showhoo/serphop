@@ -1125,4 +1125,18 @@ Disallow: /*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b$
       "Aborted broken-link runs must not wipe link statuses or clear checkingBrokenLinks owned by a restarted scan"
     );
   });
+
+  it("Round-5 UI/Runtime Regressions: dark-mode .btn-accent contrast, unclipped .section-title pills, clamped popup height, live storage sync, and benign X-Robots-Tag pill tone", () => {
+    const css = fs.readFileSync(path.join(rootDir, "src", "ui", "styles.css"), "utf8");
+    assert.match(css, /--accent-fg-dark:\s*#0b1120;/);
+    assert.match(css, /\.btn-accent\s*\{[\s\S]*?color:\s*var\(--accent-fg\);/);
+    assert.match(css, /\.section-title\s*>\s*\.pill,\s*\.section-title\s*>\s*\.filter-group\s*\{\s*flex-shrink:\s*0;/);
+
+    const appSrc = fs.readFileSync(path.join(rootDir, "src", "ui", "app.ts"), "utf8");
+    assert.match(appSrc, /syncPopupViewportHeight/, "Popup must adapt to browser-clamped <600px height without double scrollbars or hidden footer");
+    assert.match(appSrc, /api\?\.storage\?\.onChanged/, "Popup and Side Panel must sync locale/theme changes live via storage.onChanged");
+
+    const redirSrc = fs.readFileSync(path.join(rootDir, "src", "ui", "tabs", "tab-redirects.ts"), "utf8");
+    assert.match(redirSrc, /parsePageAiDirectives\("",\s*"",\s*xRobotsVal\)/, "X-Robots-Tag hop badge must classify permissive vs restrictive directives instead of hardcoding pill-crit");
+  });
 });

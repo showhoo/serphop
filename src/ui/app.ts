@@ -1187,6 +1187,20 @@ export async function runFullAudit(options?: {
 }
 
 async function initApp(): Promise<void> {
+  // 0. Fit popup body cleanly when browser clamps action popup below 600px (prevents double scrollbar & hidden footer)
+  if (document.body?.dataset?.view === "popup") {
+    const syncPopupViewportHeight = () => {
+      const ih = window.innerHeight;
+      if (ih >= 320 && ih < 600) {
+        document.body.style.height = `${ih}px`;
+      } else if (ih >= 600 && document.body.style.height) {
+        document.body.style.height = "";
+      }
+    };
+    requestAnimationFrame(syncPopupViewportHeight);
+    window.addEventListener("resize", syncPopupViewportHeight);
+  }
+
   // 1. Setup synchronous gesture-safe Sidebar pin button & accessible tab bar immediately
   setupSidebarPinButton();
   setupAccessibleTabs();
@@ -1240,8 +1254,39 @@ async function initApp(): Promise<void> {
     void runFullAudit({ forceCancelLinks: true });
   });
 
-  // 4. Live updates on SPA navigation, reload-to-trace completion, or active tab/window switch
+  // 4. Live updates on SPA navigation, reload-to-trace completion, storage preference changes, or active tab/window switch
   const api = getRawExtensionApi();
+  if (api?.storage?.onChanged) {
+    api.storage.onChanged.addListener(
+      (changes: Record<string, { newValue?: unknown }>, areaName?: string) => {
+        if (areaName && areaName !== "local") return;
+        let localeChanged = false;
+        let themeChanged = false;
+        const nextLang = changes?.[LANG_STORAGE_KEY]?.newValue;
+        if ((nextLang === "en" || nextLang === "zh-CN") && nextLang !== state.locale) {
+          state.locale = nextLang;
+          localeChanged = true;
+        }
+        const nextTheme = changes?.[THEME_STORAGE_KEY]?.newValue;
+        if (
+          (nextTheme === "auto" || nextTheme === "light" || nextTheme === "dark") &&
+          nextTheme !== state.theme
+        ) {
+          state.theme = nextTheme;
+          themeChanged = true;
+        }
+        if (themeChanged) {
+          applyThemeToDom(state.theme);
+        }
+        if (localeChanged || themeChanged) {
+          syncStaticChromeLabels();
+        }
+        if (localeChanged) {
+          renderAllTabs();
+        }
+      }
+    );
+  }
   if (api?.runtime?.onMessage) {
     api.runtime.onMessage.addListener((msg: AnyApi) => {
       if (msg?.type === "SERPHOP_SESSION_UPDATED" && msg.tabId === state.activeTabId) {
