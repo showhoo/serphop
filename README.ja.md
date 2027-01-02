@@ -8,7 +8,7 @@
 
 **SerpHop**（`serphop@isot.si`）は、**Firefox 140+**（デスクトップおよび Android `142+`）と **Chromium 116+**（Chrome、Edge、Brave）に対応した、100% ローカル動作・テレメトリゼロの Manifest V3 ブラウザ拡張機能です。ページ内テクニカル SEO 監査、複数ホップのリダイレクト追跡、SSR 生 HTML とハイドレーション済み CSR DOM のセマンティック差分比較、リアルタイム Core Web Vitals、そして 2026 年の AI 検索 / 生成エンジン最適化（GEO）診断を、`< 180 KiB` の非難読化インスペクターに統合しています。
 
-<p align="center"><a href="https://isot.si/serphop/">ホームページ</a> · <a href="AMO-REVIEWER-NOTES.md">AMO レビュアー向け資料</a> · <a href="CHROMEWEBSTORE.md">Chrome Web Store 仕様</a> · <a href="LICENSE">ライセンス</a></p>
+<p align="center"><b><a href="https://microsoftedge.microsoft.com/addons/detail/haadcofkfcekadfdhobabbfpmpnffkdb">Microsoft Edge でインストール</a></b> · <a href="https://isot.si/serphop/">ホームページ</a> · <a href="AMO-REVIEWER-NOTES.md">AMO レビュアー向け資料</a> · <a href="CHROMEWEBSTORE.md">Chrome Web Store 仕様</a> · <a href="LICENSE">ライセンス</a></p>
 
 ---
 

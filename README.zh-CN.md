@@ -8,7 +8,7 @@
 
 **SerpHop（搜跃）**（Gecko ID：`serphop@isot.si`）是一款 **100% 本地运行、零遥测、源码无混淆** 的 Manifest V3 浏览器扩展，原生支持 **Firefox 140+**（桌面端及 Android `142+`）与 **Chromium 116+**（Chrome、Edge、Brave）。它将页内技术审计、无损多跳重定向追踪、SSR 原始 HTML 与 CSR 水合 DOM 语义对比、实时 Core Web Vitals 以及 2026 AI 搜索 / 生成式引擎优化（GEO）校验集成进不到 `< 180 KiB` 的轻量面板中。
 
-<p align="center"><a href="https://isot.si/serphop/">产品主页</a> · <a href="AMO-REVIEWER-NOTES.md">AMO 审核说明</a> · <a href="CHROMEWEBSTORE.md">Chrome 商店规范</a> · <a href="LICENSE">开源协议</a></p>
+<p align="center"><b><a href="https://microsoftedge.microsoft.com/addons/detail/haadcofkfcekadfdhobabbfpmpnffkdb">Microsoft Edge 商店安装</a></b> · <a href="https://isot.si/serphop/">产品主页</a> · <a href="AMO-REVIEWER-NOTES.md">AMO 审核说明</a> · <a href="CHROMEWEBSTORE.md">Chrome 商店规范</a> · <a href="LICENSE">开源协议</a></p>
 
 ---
 

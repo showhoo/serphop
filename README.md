@@ -8,7 +8,7 @@
 
 **SerpHop** (`serphop@isot.si`) is a 100% local, zero-telemetry Manifest V3 browser extension for **Firefox 140+** (Desktop & Android `142+`) and **Chromium 116+** (Chrome, Edge, Brave). It unifies on-page technical auditing, lossless multi-hop redirect tracing, raw SSR HTML vs. hydrated CSR DOM semantic diffing, live Core Web Vitals, and 2026 AI Search / Generative Engine Optimization (GEO) verification inside a single `< 180 KiB` unminified inspector.
 
-<p align="center"><a href="https://isot.si/serphop/">Homepage</a> · <a href="AMO-REVIEWER-NOTES.md">AMO Reviewer Notes</a> · <a href="CHROMEWEBSTORE.md">Chrome Web Store Spec</a> · <a href="LICENSE">License</a></p>
+<p align="center"><b><a href="https://microsoftedge.microsoft.com/addons/detail/haadcofkfcekadfdhobabbfpmpnffkdb">Install on Microsoft Edge</a></b> · <a href="https://isot.si/serphop/">Homepage</a> · <a href="AMO-REVIEWER-NOTES.md">AMO Reviewer Notes</a> · <a href="CHROMEWEBSTORE.md">Chrome Web Store Spec</a> · <a href="LICENSE">License</a></p>
 
 ---
 

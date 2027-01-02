@@ -8,7 +8,7 @@
 
 **SerpHop**(`serphop@isot.si`)은 **Firefox 140+**(데스크톱 및 Android `142+`)와 **Chromium 116+**(Chrome, Edge, Brave)를 지원하는 100% 로컬 실행, 텔레메트리 제로 Manifest V3 브라우저 확장 프로그램입니다. 페이지 내 기술 감사, 무손실 다중 홉 리디렉션 추적, SSR 원본 HTML과 하이드레이션된 CSR DOM 비교, 실시간 Core Web Vitals, 2026 AI 검색/생성형 엔진 최적화(GEO) 검증 기능을 `< 180 KiB`의 난독화되지 않은 단일 인스펙터에 통합했습니다.
 
-<p align="center"><a href="https://isot.si/serphop/">홈페이지</a> · <a href="AMO-REVIEWER-NOTES.md">AMO 심사 노트</a> · <a href="CHROMEWEBSTORE.md">Chrome 웹 스토어 명세</a> · <a href="LICENSE">라이선스</a></p>
+<p align="center"><b><a href="https://microsoftedge.microsoft.com/addons/detail/haadcofkfcekadfdhobabbfpmpnffkdb">Microsoft Edge에 설치</a></b> · <a href="https://isot.si/serphop/">홈페이지</a> · <a href="AMO-REVIEWER-NOTES.md">AMO 심사 노트</a> · <a href="CHROMEWEBSTORE.md">Chrome 웹 스토어 명세</a> · <a href="LICENSE">라이선스</a></p>
 
 ---
 
