@@ -315,7 +315,11 @@ function extractSignalsPureFallback(rawHtml: string, baseUrl: string): Extracted
 
 export function extractSsrSignalsFromRawHtml(rawHtml: string, baseUrl: string): ExtractedRawSignals {
   if (typeof DOMParser !== "undefined") {
-    return extractSignalsViaDomParser(rawHtml, baseUrl);
+    try {
+      return extractSignalsViaDomParser(rawHtml, baseUrl);
+    } catch {
+      // Fall back cleanly to zero-DOM parser if strict host Trusted Types CSP rejects DOMParser.parseFromString
+    }
   }
   return extractSignalsPureFallback(rawHtml, baseUrl);
 }

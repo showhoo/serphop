@@ -905,7 +905,13 @@ async function runRateLimitedBrokenLinkCheck(): Promise<void> {
 
   let completed = 0;
   for (const targetUrl of uniqueUrls) {
-    if (abortController.signal.aborted || gen !== currentAuditGen) break;
+    if (
+      abortController.signal.aborted ||
+      activeBrokenLinkAbort !== abortController ||
+      gen !== currentAuditGen
+    ) {
+      break;
+    }
 
     const started = Date.now();
     let statusResult: number | "error" = "error";
@@ -924,7 +930,13 @@ async function runRateLimitedBrokenLinkCheck(): Promise<void> {
       statusResult = "error";
     }
 
-    if (abortController.signal.aborted || gen !== currentAuditGen) break;
+    if (
+      abortController.signal.aborted ||
+      activeBrokenLinkAbort !== abortController ||
+      gen !== currentAuditGen
+    ) {
+      break;
+    }
 
     for (const link of snapshotRef.links) {
       if (link.resolvedUrl === targetUrl) {
@@ -964,18 +976,20 @@ async function runRateLimitedBrokenLinkCheck(): Promise<void> {
     }
   }
 
-  for (const link of snapshotRef.links) {
-    if (link.checkStatus === "checking") {
-      link.checkStatus = undefined;
-    }
-  }
+  // Only the currently active scan may clean up shared UI/link statuses;
+  // an aborted earlier run must never clobber a newly restarted scan!
   if (activeBrokenLinkAbort === abortController) {
     activeBrokenLinkAbort = null;
-  }
-  if (gen === currentAuditGen && state.checkingBrokenLinks) {
-    state.checkingBrokenLinks = false;
-    state.brokenCheckProgress = "";
-    renderAllTabs();
+    for (const link of snapshotRef.links) {
+      if (link.checkStatus === "checking") {
+        link.checkStatus = undefined;
+      }
+    }
+    if (gen === currentAuditGen && state.checkingBrokenLinks) {
+      state.checkingBrokenLinks = false;
+      state.brokenCheckProgress = "";
+      renderAllTabs();
+    }
   }
 }
 

@@ -24,7 +24,8 @@ import { computeBadgeDescriptor } from "../src/background/badge.js";
 import { HopTracer } from "../src/background/hop-tracer.js";
 import { SessionStore } from "../src/background/session-store.js";
 import { detectImageFormat } from "../src/content/dom-extractor.js";
-import { buildUniqueSelector } from "../src/content/element-highlighter.js";
+import { buildUniqueSelector, highlightElementInPage } from "../src/content/element-highlighter.js";
+import { extractSsrSignalsFromRawHtml } from "../src/content/ssr-differ.js";
 import {
   isBrowserRestrictedStoreUrl,
   isInspectablePageUrl,
@@ -1029,5 +1030,99 @@ Disallow: /*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b$
       if (prevDoc === undefined) delete g.document;
       else g.document = prevDoc;
     }
+  });
+
+  it("Round-3 Hardening: highlightElementInPage survives SVG/XML documents without .style, SSR differ falls back under Trusted Types DOMParser throw, and broken-link cleanup guards aborted runs", () => {
+    // 1. Pure SVG document (doc.body === null, doc.createElement returns XML Element with style === undefined)
+    const attrs = new Map<string, string>();
+    const svgTarget = {
+      tagName: "rect",
+      scrollIntoView() {},
+      setAttribute(k: string, v: string) {
+        attrs.set(k, v);
+      },
+      removeAttribute(k: string) {
+        attrs.delete(k);
+      },
+    };
+    const svgDoc = {
+      body: null,
+      querySelector(sel: string) {
+        return sel === "#svg-rect" ? svgTarget : null;
+      },
+      querySelectorAll() {
+        return [];
+      },
+      createElement() {
+        // XML/SVG element has no .style property
+        return { setAttribute() {}, textContent: "" };
+      },
+    } as unknown as Document;
+
+    const svgHighlight = highlightElementInPage("#svg-rect", "SVG Rect", svgDoc);
+    assert.deepEqual(svgHighlight, { found: true, tagName: "rect" });
+    assert.equal(attrs.get("data-serphop-highlight"), "true");
+
+    // 2. XMLDocument with Chromium viewer body: must use XHTML createElementNS("http://www.w3.org/1999/xhtml", "div")
+    let usedXhtmlNs = false;
+    let appendedBanner = false;
+    const xmlDocWithBody = {
+      body: {
+        appendChild() {
+          appendedBanner = true;
+        },
+      },
+      querySelector(sel: string) {
+        return sel === "#xml-item" ? svgTarget : null;
+      },
+      querySelectorAll() {
+        return [];
+      },
+      createElement() {
+        // Generic XML element lacks .style — would throw if called directly!
+        return { setAttribute() {}, textContent: "" };
+      },
+      createElementNS(ns: string, tag: string) {
+        if (ns === "http://www.w3.org/1999/xhtml" && tag === "div") {
+          usedXhtmlNs = true;
+          return { setAttribute() {}, textContent: "", style: {} as CSSStyleDeclaration };
+        }
+        return { setAttribute() {}, textContent: "" };
+      },
+    } as unknown as Document;
+
+    const xmlHighlight = highlightElementInPage("#xml-item", "XML Node", xmlDocWithBody);
+    assert.deepEqual(xmlHighlight, { found: true, tagName: "rect" });
+    assert.equal(usedXhtmlNs, true);
+    assert.equal(appendedBanner, true);
+
+    // 3. Trusted Types CSP fallback when DOMParser.parseFromString throws TypeError
+    const g = globalThis as Record<string, unknown>;
+    const prevDomParser = g.DOMParser;
+    try {
+      g.DOMParser = class ThrowingTrustedTypesDomParser {
+        parseFromString() {
+          throw new TypeError("This document requires 'TrustedHTML' assignment.");
+        }
+      };
+      const signals = extractSsrSignalsFromRawHtml(
+        '<!doctype html><html><head><title>TT Page</title><link rel="canonical" href="https://example.com/tt"></head><body><h1>Safe Title</h1><p>Hello Trusted Types</p></body></html>',
+        "https://example.com/tt"
+      );
+      assert.equal(signals.title, "TT Page");
+      assert.equal(signals.canonical, "https://example.com/tt");
+      assert.deepEqual(signals.h1Texts, ["Safe Title"]);
+    } finally {
+      if (prevDomParser === undefined) delete g.DOMParser;
+      else g.DOMParser = prevDomParser;
+    }
+
+    // 4. Broken-link checker cleanup MUST be guarded by `activeBrokenLinkAbort === abortController`
+    const appSrc = fs.readFileSync(path.join(rootDir, "src", "ui", "app.ts"), "utf8");
+    assert.match(
+      appSrc,
+      /if\s*\(\s*activeBrokenLinkAbort\s*===\s*abortController\s*\)\s*\{\s*activeBrokenLinkAbort\s*=\s*null;[\s\S]*?state\.checkingBrokenLinks\s*=\s*false;/,
+      "Aborted broken-link runs must not wipe link statuses or clear checkingBrokenLinks owned by a restarted scan"
+    );
   });
 });

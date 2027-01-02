@@ -103,6 +103,13 @@ export function buildUniqueSelector(target: Element | null | undefined): string 
 
 let cleanupHighlightTimer: ReturnType<typeof setTimeout> | null = null;
 
+function isStyleableElement(el: Element): el is HTMLElement | SVGElement {
+  return (
+    (typeof HTMLElement !== "undefined" && el instanceof HTMLElement) ||
+    (typeof SVGElement !== "undefined" && el instanceof SVGElement)
+  );
+}
+
 function clearExistingHighlight(doc: Document): void {
   if (cleanupHighlightTimer !== null) {
     clearTimeout(cleanupHighlightTimer);
@@ -112,7 +119,7 @@ function clearExistingHighlight(doc: Document): void {
     banner.remove();
   }
   for (const el of Array.from(doc.querySelectorAll("[data-serphop-highlight]"))) {
-    if (el instanceof HTMLElement || el instanceof SVGElement) {
+    if (isStyleableElement(el)) {
       el.style.outline = el.dataset.serphopPrevOutline ?? "";
       el.style.outlineOffset = el.dataset.serphopPrevOutlineOffset ?? "";
       el.style.boxShadow = el.dataset.serphopPrevBoxShadow ?? "";
@@ -143,36 +150,51 @@ export function highlightElementInPage(
 
   const applyFrame = () => {
     clearExistingHighlight(doc);
-    target!.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+    if (typeof target!.scrollIntoView === "function") {
+      try {
+        target!.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+      } catch {
+        // Ignore on non-scrollable non-HTML documents
+      }
+    }
     target!.setAttribute("data-serphop-highlight", "true");
 
-    if (target instanceof HTMLElement || target instanceof SVGElement) {
-      target.dataset.serphopPrevOutline = target.style.outline;
-      target.dataset.serphopPrevOutlineOffset = target.style.outlineOffset;
-      target.dataset.serphopPrevBoxShadow = target.style.boxShadow;
-      target.style.outline = "3px solid #f97316";
-      target.style.outlineOffset = "3px";
-      target.style.boxShadow = "0 0 0 6px rgba(249, 115, 22, 0.28)";
+    if (isStyleableElement(target!)) {
+      target!.dataset.serphopPrevOutline = target!.style.outline;
+      target!.dataset.serphopPrevOutlineOffset = target!.style.outlineOffset;
+      target!.dataset.serphopPrevBoxShadow = target!.style.boxShadow;
+      target!.style.outline = "3px solid #f97316";
+      target!.style.outlineOffset = "3px";
+      target!.style.boxShadow = "0 0 0 6px rgba(249, 115, 22, 0.28)";
     }
 
-    const banner = doc.createElement("div");
-    banner.setAttribute("data-serphop-highlight-banner", "true");
-    banner.textContent = `SerpHop · ${label} (${target!.tagName.toLowerCase()})`;
-    banner.style.position = "fixed";
-    banner.style.top = "14px";
-    banner.style.right = "14px";
-    banner.style.zIndex = "2147483646";
-    banner.style.padding = "6px 12px";
-    banner.style.borderRadius = "6px";
-    banner.style.backgroundColor = "#0f172a";
-    banner.style.color = "#f8fafc";
-    banner.style.border = "2px solid #f97316";
-    banner.style.fontFamily = 'ui-monospace, "Cascadia Mono", Consolas, monospace';
-    banner.style.fontSize = "12px";
-    banner.style.fontWeight = "600";
-    banner.style.boxShadow = "0 8px 24px rgba(0, 0, 0, 0.35)";
-    banner.style.pointerEvents = "none";
-    doc.body?.appendChild(banner);
+    if (doc.body) {
+      // Use XHTML namespace when available so XMLDocument (application/xml) creates a true HTMLDivElement with `.style`
+      const banner =
+        typeof doc.createElementNS === "function"
+          ? doc.createElementNS("http://www.w3.org/1999/xhtml", "div")
+          : doc.createElement("div");
+      const bannerStyle = (banner as { style?: CSSStyleDeclaration }).style;
+      if (bannerStyle) {
+        banner.setAttribute("data-serphop-highlight-banner", "true");
+        banner.textContent = `SerpHop · ${label} (${target!.tagName.toLowerCase()})`;
+        bannerStyle.position = "fixed";
+        bannerStyle.top = "14px";
+        bannerStyle.right = "14px";
+        bannerStyle.zIndex = "2147483646";
+        bannerStyle.padding = "6px 12px";
+        bannerStyle.borderRadius = "6px";
+        bannerStyle.backgroundColor = "#0f172a";
+        bannerStyle.color = "#f8fafc";
+        bannerStyle.border = "2px solid #f97316";
+        bannerStyle.fontFamily = 'ui-monospace, "Cascadia Mono", Consolas, monospace';
+        bannerStyle.fontSize = "12px";
+        bannerStyle.fontWeight = "600";
+        bannerStyle.boxShadow = "0 8px 24px rgba(0, 0, 0, 0.35)";
+        bannerStyle.pointerEvents = "none";
+        doc.body.appendChild(banner);
+      }
+    }
 
     cleanupHighlightTimer = setTimeout(() => {
       clearExistingHighlight(doc);
