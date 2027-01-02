@@ -38,7 +38,7 @@ import {
 } from "../shared/browser-api.js";
 import { BROKEN_LINK_INTERVAL_MS, EXTENSION_VERSION } from "../shared/constants.js";
 import { el, mountSafeChildren } from "../shared/dom-safe.js";
-import { detectDefaultLocale, t } from "../shared/i18n.js";
+import { detectDefaultLocale, getIsotLinks, t } from "../shared/i18n.js";
 import type {
   DomSeoSnapshot,
   FullAuditReportBundle,
@@ -244,9 +244,21 @@ function createUiContext(): UiActionContext {
   };
 }
 
+export function isChromiumSidePanelRuntime(g: AnyApi = globalThis as AnyApi): boolean {
+  return (
+    typeof g.browser?.sidebarAction?.open !== "function" &&
+    (typeof g.chrome?.sidePanel?.open === "function" || Boolean(g.chrome?.sidePanel))
+  );
+}
+
 function syncStaticChromeLabels(): void {
   const loc = state.locale;
+  const useSidePanelTerm = isChromiumSidePanelRuntime();
   document.documentElement.lang = loc;
+
+  if (document.body?.dataset?.view === "panel") {
+    document.title = t(loc, useSidePanelTerm ? "panelTitleSidePanel" : "panelTitleSidebar");
+  }
 
   const btnTheme = document.getElementById("btn-theme");
   if (btnTheme) {
@@ -285,8 +297,8 @@ function syncStaticChromeLabels(): void {
 
   const btnPin = document.getElementById("btn-pin-sidebar");
   if (btnPin) {
-    btnPin.textContent = t(loc, "pinSidebar");
-    btnPin.title = t(loc, "pinSidebarTitle");
+    btnPin.textContent = t(loc, useSidePanelTerm ? "pinSidePanel" : "pinSidebar");
+    btnPin.title = t(loc, useSidePanelTerm ? "pinSidePanelTitle" : "pinSidebarTitle");
   }
 
   const btnRescan = document.getElementById("btn-rescan");
@@ -296,7 +308,24 @@ function syncStaticChromeLabels(): void {
   }
 
   const footerNote = document.getElementById("footer-note");
-  if (footerNote) footerNote.textContent = t(loc, "footerNote");
+  if (footerNote) {
+    const noteText = t(loc, "footerNote");
+    footerNote.textContent = noteText;
+    footerNote.title = noteText;
+  }
+
+  const isotLinks = getIsotLinks(loc);
+  const footerHomeLink = document.getElementById("footer-home-link") as HTMLAnchorElement | null;
+  if (footerHomeLink) {
+    footerHomeLink.href = isotLinks.home;
+    footerHomeLink.textContent = "isot.si/serphop";
+  }
+
+  const footerPrivacyLink = document.getElementById("footer-privacy-link") as HTMLAnchorElement | null;
+  if (footerPrivacyLink) {
+    footerPrivacyLink.href = isotLinks.privacy;
+    footerPrivacyLink.textContent = t(loc, "footerPrivacy");
+  }
 
   const tabMap: Array<[string, Parameters<typeof t>[1]]> = [
     ["tab-btn-overview", "tabOverview"],

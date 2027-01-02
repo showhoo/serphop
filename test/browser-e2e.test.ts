@@ -492,17 +492,29 @@ describe("Real Headless Chrome CDP End-to-End Browser Verification", () => {
       chromeProc = launched.proc;
       browserCdp = await CdpSession.connect(launched.browserWsUrl);
 
-      // Find initial about:blank page target from /json/list
-      const targetsRes = await fetch(`http://127.0.0.1:${launched.port}/json/list`);
-      const targets = (await targetsRes.json()) as Array<{
-        type: string;
-        url?: string;
-        webSocketDebuggerUrl?: string;
-      }>;
-      const pageTarget =
-        targets.find(
-          (item) => item.type === "page" && item.url === "about:blank" && item.webSocketDebuggerUrl
-        ) ?? targets.find((item) => item.type === "page" && item.webSocketDebuggerUrl);
+      // Poll /json/list briefly for initial about:blank page target (newer Chromium registers it slightly after DevTools WS opens)
+      let pageTarget:
+        | { type: string; url?: string; webSocketDebuggerUrl?: string }
+        | undefined;
+      for (let attempt = 0; attempt < 50; attempt++) {
+        try {
+          const targetsRes = await fetch(`http://127.0.0.1:${launched.port}/json/list`);
+          const targets = (await targetsRes.json()) as Array<{
+            type: string;
+            url?: string;
+            webSocketDebuggerUrl?: string;
+          }>;
+          pageTarget =
+            targets.find(
+              (item) =>
+                item.type === "page" && item.url === "about:blank" && item.webSocketDebuggerUrl
+            ) ?? targets.find((item) => item.type === "page" && item.webSocketDebuggerUrl);
+          if (pageTarget?.webSocketDebuggerUrl) break;
+        } catch {
+          // Retry until target registers
+        }
+        await new Promise((r) => setTimeout(r, 80));
+      }
       assert.ok(pageTarget?.webSocketDebuggerUrl, "Expected a debuggable page target in headless Chrome");
 
       pageCdp = await CdpSession.connect(pageTarget.webSocketDebuggerUrl);
@@ -936,6 +948,62 @@ describe("Real Headless Chrome CDP End-to-End Browser Verification", () => {
         `${a11yAndTheme.statusClick1}\u00A0`,
         "Consecutive identical status messages must append NBSP so screen readers re-announce"
       );
+
+      // 3c. Verify Chrome Side Panel terminology & bilingual isot.si footer links (EN <-> zh-CN)
+      const chromeLinksAudit = await pageCdp.evalValue<{
+        enPinText: string;
+        enHomeHref: string;
+        enPrivacyHref: string;
+        enPrivacyText: string;
+        enRelOk: boolean;
+        zhPinText: string;
+        zhHomeHref: string;
+        zhPrivacyHref: string;
+        zhPrivacyText: string;
+      }>(`
+        (() => {
+          const pin = document.getElementById("btn-pin-sidebar");
+          const home = document.getElementById("footer-home-link");
+          const privacy = document.getElementById("footer-privacy-link");
+          const enPinText = pin?.textContent ?? "";
+          const enHomeHref = home?.getAttribute("href") ?? "";
+          const enPrivacyHref = privacy?.getAttribute("href") ?? "";
+          const enPrivacyText = privacy?.textContent ?? "";
+          const enRelOk =
+            home?.getAttribute("target") === "_blank" &&
+            home?.getAttribute("rel") === "noopener noreferrer" &&
+            privacy?.getAttribute("target") === "_blank" &&
+            privacy?.getAttribute("rel") === "noopener noreferrer";
+
+          document.getElementById("btn-lang")?.click();
+          const zhPinText = pin?.textContent ?? "";
+          const zhHomeHref = home?.getAttribute("href") ?? "";
+          const zhPrivacyHref = privacy?.getAttribute("href") ?? "";
+          const zhPrivacyText = privacy?.textContent ?? "";
+
+          document.getElementById("btn-lang")?.click();
+          return {
+            enPinText,
+            enHomeHref,
+            enPrivacyHref,
+            enPrivacyText,
+            enRelOk,
+            zhPinText,
+            zhHomeHref,
+            zhPrivacyHref,
+            zhPrivacyText,
+          };
+        })()
+      `);
+      assert.equal(chromeLinksAudit.enPinText, "Side Panel");
+      assert.equal(chromeLinksAudit.enHomeHref, "https://isot.si/serphop/");
+      assert.equal(chromeLinksAudit.enPrivacyHref, "https://isot.si/serphop/privacy/");
+      assert.equal(chromeLinksAudit.enPrivacyText, "Privacy");
+      assert.equal(chromeLinksAudit.enRelOk, true);
+      assert.equal(chromeLinksAudit.zhPinText, "固定侧栏");
+      assert.equal(chromeLinksAudit.zhHomeHref, "https://isot.si/zh/serphop/");
+      assert.equal(chromeLinksAudit.zhPrivacyHref, "https://isot.si/zh/serphop/privacy/");
+      assert.equal(chromeLinksAudit.zhPrivacyText, "隐私");
 
       assert.deepEqual(runtimeExceptions, [], "Zero runtime exceptions after UI interactions");
     } finally {

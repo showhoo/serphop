@@ -14,6 +14,8 @@ import {
   sanitizeImageSrc,
   sanitizeLinkHref,
 } from "../src/shared/dom-safe.js";
+import { getIsotLinks, t } from "../src/shared/i18n.js";
+import { isChromiumSidePanelRuntime } from "../src/ui/app.js";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 // Works whether executed from `dist-tests/test/amo-compliance.test.js` or `test/amo-compliance.test.ts`
@@ -153,9 +155,20 @@ describe("Mozilla AMO 2026 & Chrome MV3 Strict Static Compliance & XSS Hardening
         } else if (ext === ".html") {
           assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(text), false, `No inline <script> in ${file}`);
           assert.equal(/\son[a-z]+\s*=/i.test(text), false, `No inline event handler in ${file}`);
-          assert.equal(/(?:src|href)\s*=\s*["']https?:\/\//i.test(text) && !text.includes('href="https://isot.si/serphop/"'), false);
-          // Also ensure zero remote <script src="http..."> or <link href="http...">
-          assert.equal(/<(?:script|link|img)[^>]+(?:src|href)\s*=\s*["']https?:\/\//i.test(text), false, `No remote asset load in ${file}`);
+          // Zero remote asset loads on non-<a> tags; external <a> links strictly restricted to isot.si/serphop/*
+          assert.equal(/<(?!a\b)[a-z0-9-]+\b[^>]*\b(?:src|href)\s*=\s*["']https?:\/\//i.test(text), false, `No remote asset load in ${file}`);
+          const extAnchors = text.match(/<a\b[^>]*\bhref\s*=\s*["']https?:\/\/[^"']+["'][^>]*>/gi) ?? [];
+          for (const tag of extAnchors) {
+            const hrefMatch = tag.match(/\bhref\s*=\s*["'](https?:\/\/[^"']+)["']/i);
+            const href = hrefMatch?.[1] ?? "";
+            assert.match(
+              href,
+              /^https:\/\/isot\.si\/(?:zh\/)?serphop\/(?:privacy\/)?$/,
+              `Unexpected external anchor href "${href}" in ${file}`
+            );
+            assert.match(tag, /\btarget\s*=\s*["']_blank["']/i, `Missing target="_blank" in ${file}`);
+            assert.match(tag, /\brel\s*=\s*["']noopener noreferrer["']/i, `Missing rel="noopener noreferrer" in ${file}`);
+          }
           assert.ok(text.includes('<meta name="color-scheme" content="light dark">'));
         } else if (ext === ".css") {
           assert.equal(/@import\s+["']https?:\/\/|url\(\s*["']?https?:\/\//i.test(text), false);
@@ -279,5 +292,56 @@ describe("Mozilla AMO 2026 & Chrome MV3 Strict Static Compliance & XSS Hardening
       false,
       "Source ZIP must exclude node_modules and dist* folders"
     );
+  });
+
+  it("enforces bilingual isot.si/serphop + Privacy links and Chrome Side Panel vs Firefox Sidebar terminology", () => {
+    assert.deepEqual(getIsotLinks("en"), {
+      home: "https://isot.si/serphop/",
+      privacy: "https://isot.si/serphop/privacy/",
+    });
+    assert.deepEqual(getIsotLinks("zh-CN"), {
+      home: "https://isot.si/zh/serphop/",
+      privacy: "https://isot.si/zh/serphop/privacy/",
+    });
+    assert.equal(t("en", "footerPrivacy"), "Privacy");
+    assert.equal(t("zh-CN", "footerPrivacy"), "隐私");
+    assert.equal(t("en", "pinSidebar"), "Sidebar");
+    assert.equal(t("en", "pinSidePanel"), "Side Panel");
+    assert.equal(t("zh-CN", "pinSidebar"), "固定侧栏");
+    assert.equal(t("zh-CN", "pinSidePanel"), "固定侧栏");
+
+    assert.equal(
+      isChromiumSidePanelRuntime({ chrome: { sidePanel: { open: () => Promise.resolve() } } }),
+      true
+    );
+    assert.equal(
+      isChromiumSidePanelRuntime({
+        browser: { sidebarAction: { open: () => Promise.resolve() } },
+        chrome: { sidePanel: { open: () => Promise.resolve() } },
+      }),
+      false
+    );
+    assert.equal(isChromiumSidePanelRuntime({}), false);
+
+    // Chromium static HTML uses Side Panel; Firefox preserves Sidebar; both include home + privacy links
+    const crPopup = fs.readFileSync(path.join(rootDir, "dist-chromium", "popup.html"), "utf8");
+    const crPanel = fs.readFileSync(path.join(rootDir, "dist-chromium", "panel.html"), "utf8");
+    const ffPopup = fs.readFileSync(path.join(rootDir, "dist-firefox", "popup.html"), "utf8");
+    const ffPanel = fs.readFileSync(path.join(rootDir, "dist-firefox", "panel.html"), "utf8");
+
+    assert.ok(crPopup.includes(">Side Panel</button>"));
+    assert.equal(crPopup.includes(">Sidebar</button>"), false);
+    assert.ok(crPanel.includes("<title>SerpHop Side Panel —"));
+    assert.equal(crPanel.includes("<title>SerpHop Sidebar"), false);
+
+    assert.ok(ffPopup.includes(">Sidebar</button>"));
+    assert.ok(ffPanel.includes("<title>SerpHop Sidebar —"));
+
+    for (const html of [crPopup, crPanel, ffPopup, ffPanel]) {
+      assert.ok(html.includes('id="footer-home-link"'));
+      assert.ok(html.includes('href="https://isot.si/serphop/"'));
+      assert.ok(html.includes('id="footer-privacy-link"'));
+      assert.ok(html.includes('href="https://isot.si/serphop/privacy/"'));
+    }
   });
 });

@@ -274,6 +274,17 @@ export function runStaticComplianceChecks(targetDirs) {
         if (/<(?!a\b)[a-z0-9-]+\b[^>]*\b(?:src|href)\s*=\s*["']https?:\/\//i.test(html)) {
           errors.push(`External CDN/remote resource URL in ${path.relative(rootDir, file.fullPath)}`);
         }
+        const extAnchorTags = html.match(/<a\b[^>]*\bhref\s*=\s*["']https?:\/\/[^"']+["'][^>]*>/gi) || [];
+        for (const tag of extAnchorTags) {
+          const hrefMatch = tag.match(/\bhref\s*=\s*["'](https?:\/\/[^"']+)["']/i);
+          const hrefVal = hrefMatch ? hrefMatch[1] : "";
+          if (!/^https:\/\/isot\.si\/(?:zh\/)?serphop\/(?:privacy\/)?$/.test(hrefVal)) {
+            errors.push(`Unexpected external anchor URL "${hrefVal}" in ${path.relative(rootDir, file.fullPath)}`);
+          }
+          if (!/\btarget\s*=\s*["']_blank["']/i.test(tag) || !/\brel\s*=\s*["']noopener noreferrer["']/i.test(tag)) {
+            errors.push(`External anchor must enforce target="_blank" rel="noopener noreferrer" in ${path.relative(rootDir, file.fullPath)}`);
+          }
+        }
       } else if (ext === ".css") {
         const css = fs.readFileSync(file.fullPath, "utf8");
         if (/@import\s+["']https?:\/\/|url\(\s*["']?https?:\/\//i.test(css)) {
@@ -351,16 +362,40 @@ export function runStaticComplianceChecks(targetDirs) {
       if (!manifest.permissions?.includes("sidePanel") || manifest.side_panel?.default_path !== "panel.html") {
         errors.push("Chromium: sidePanel permission and side_panel.default_path are required");
       }
+      const crPopupHtml = fs.readFileSync(path.join(targetDir, "popup.html"), "utf8");
+      const crPanelHtml = fs.readFileSync(path.join(targetDir, "panel.html"), "utf8");
+      if (!crPopupHtml.includes(">Side Panel</button>") || crPopupHtml.includes(">Sidebar</button>")) {
+        errors.push("Chromium: popup.html must label the panel button as Side Panel");
+      }
+      if (!crPanelHtml.includes("<title>SerpHop Side Panel") || crPanelHtml.includes("<title>SerpHop Sidebar")) {
+        errors.push("Chromium: panel.html <title> must use SerpHop Side Panel");
+      }
     }
   }
 
   return errors;
 }
 
-function populateTargetDir(outDir, manifestObj, contentProbeIife) {
+function adaptHtmlForTarget(html, flavor) {
+  if (flavor !== "chromium") return html;
+  return html
+    .replace("<title>SerpHop Sidebar —", "<title>SerpHop Side Panel —")
+    .replace('title="Open in persistent Sidebar">Sidebar</button>', 'title="Open in persistent Side Panel">Side Panel</button>')
+    .replace('id="btn-pin-sidebar" class="btn btn-ghost" hidden>Sidebar</button>', 'id="btn-pin-sidebar" class="btn btn-ghost" hidden>Side Panel</button>');
+}
+
+function populateTargetDir(outDir, manifestObj, contentProbeIife, flavor) {
   copyDirRecursive(path.join(rootDir, "public"), outDir);
-  fs.copyFileSync(path.join(rootDir, "src", "ui", "popup.html"), path.join(outDir, "popup.html"));
-  fs.copyFileSync(path.join(rootDir, "src", "ui", "panel.html"), path.join(outDir, "panel.html"));
+  const popupHtml = adaptHtmlForTarget(
+    fs.readFileSync(path.join(rootDir, "src", "ui", "popup.html"), "utf8"),
+    flavor
+  );
+  const panelHtml = adaptHtmlForTarget(
+    fs.readFileSync(path.join(rootDir, "src", "ui", "panel.html"), "utf8"),
+    flavor
+  );
+  fs.writeFileSync(path.join(outDir, "popup.html"), popupHtml, "utf8");
+  fs.writeFileSync(path.join(outDir, "panel.html"), panelHtml, "utf8");
   fs.copyFileSync(path.join(rootDir, "src", "ui", "styles.css"), path.join(outDir, "styles.css"));
 
   // Copy unminified ES modules for background & UI
@@ -394,8 +429,8 @@ export async function buildAllExtensions() {
     fs.mkdirSync(dir, { recursive: true });
   }
 
-  populateTargetDir(distFirefox, createFirefoxManifest(), contentProbeIife);
-  populateTargetDir(distChromium, createChromiumManifest(), contentProbeIife);
+  populateTargetDir(distFirefox, createFirefoxManifest(), contentProbeIife, "firefox");
+  populateTargetDir(distChromium, createChromiumManifest(), contentProbeIife, "chromium");
 
   const errors = runStaticComplianceChecks([distFirefox, distChromium]);
   if (errors.length > 0) {

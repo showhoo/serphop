@@ -21,7 +21,7 @@
         <button type="button" id="btn-lang" class="btn btn-ghost" title="Switch Language (EN / 中文)" aria-label="中文 — Switch Language (EN / 中文)">中文</button>
         <button type="button" id="btn-rescan" class="btn btn-ghost" title="Rescan active tab" aria-label="Rescan active tab">↻</button>
         <button type="button" id="btn-open-export" class="btn btn-accent">Export</button>
-        <button type="button" id="btn-pin-sidebar" class="btn btn-ghost" title="Open in persistent Sidebar / Side Panel">Sidebar</button>
+        <button type="button" id="btn-pin-sidebar" class="btn btn-ghost" title="Open in persistent Sidebar">Sidebar</button>
       </div>
     </div>
     <div id="inspected-url-bar" class="url-bar" title="">—</div>
@@ -48,7 +48,11 @@
 
   <footer class="footer-bar">
     <span id="footer-note">SerpHop v0.1.0 · 100% Local &amp; Zero Telemetry</span>
-    <a class="footer-link" href="https://isot.si/serphop/" target="_blank" rel="noopener noreferrer">isot.si/serphop</a>
+    <span class="footer-links">
+      <a id="footer-home-link" class="footer-link" href="https://isot.si/serphop/" target="_blank" rel="noopener noreferrer">isot.si/serphop</a>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <a id="footer-privacy-link" class="footer-link footer-link-text" href="https://isot.si/serphop/privacy/" target="_blank" rel="noopener noreferrer">Privacy</a>
+    </span>
   </footer>
 
   <dialog id="export-dialog" class="export-dialog" aria-labelledby="export-dialog-title">

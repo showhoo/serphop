@@ -7,7 +7,11 @@ const DICT = {
   en: {
     brandSubtitle: "Technical SEO · Hops · SSR/CSR · 2026 GEO",
     pinSidebar: "Sidebar",
-    pinSidebarTitle: "Open SerpHop in persistent Sidebar / Side Panel",
+    pinSidebarTitle: "Open SerpHop in persistent Sidebar",
+    pinSidePanel: "Side Panel",
+    pinSidePanelTitle: "Open SerpHop in persistent Side Panel",
+    panelTitleSidebar: "SerpHop Sidebar — Technical SEO & Redirect Tracer",
+    panelTitleSidePanel: "SerpHop Side Panel — Technical SEO & Redirect Tracer",
     rescan: "Rescan",
     rescanAria: "Rescan active tab",
     themeLabelPrefix: "Theme",
@@ -131,6 +135,7 @@ const DICT = {
     mediaOversized: "Oversized",
     mediaDecorative: 'Decorative alt=""',
     footerNote: "SerpHop v0.1.0 · 100% Local & Zero Telemetry",
+    footerPrivacy: "Privacy",
     sig_title: "1. <title>",
     sig_metaDescription: "2. Meta Description",
     sig_canonical: "3. Canonical URL",
@@ -145,6 +150,10 @@ const DICT = {
     brandSubtitle: "技术 SEO · 跳转链 · SSR/CSR · 2026 GEO",
     pinSidebar: "固定侧栏",
     pinSidebarTitle: "在常驻侧边栏中打开 SerpHop",
+    pinSidePanel: "固定侧栏",
+    pinSidePanelTitle: "在常驻侧边栏中打开 SerpHop",
+    panelTitleSidebar: "SerpHop 搜跃侧边栏 — 技术 SEO 审计与跳转追踪",
+    panelTitleSidePanel: "SerpHop 搜跃侧边栏 — 技术 SEO 审计与跳转追踪",
     rescan: "重新扫描",
     rescanAria: "重新扫描当前标签页",
     themeLabelPrefix: "主题",
@@ -268,6 +277,7 @@ const DICT = {
     mediaOversized: "尺寸过大",
     mediaDecorative: '装饰图 alt=""',
     footerNote: "SerpHop 搜跃 v0.1.0 · 100% 本地运行 · 零遥测",
+    footerPrivacy: "隐私",
     sig_title: "1. 网页标题 <title>",
     sig_metaDescription: "2. Meta 描述",
     sig_canonical: "3. Canonical 规范链接",
@@ -301,4 +311,16 @@ export function t(locale: UiLocale, key: I18nKey): string {
 
 export function pickText(locale: UiLocale, enText: string, zhText: string): string {
   return locale === "zh-CN" ? zhText : enText;
+}
+
+export function getIsotLinks(locale: UiLocale): { home: string; privacy: string } {
+  return locale === "zh-CN"
+    ? {
+        home: "https://isot.si/zh/serphop/",
+        privacy: "https://isot.si/zh/serphop/privacy/",
+      }
+    : {
+        home: "https://isot.si/serphop/",
+        privacy: "https://isot.si/serphop/privacy/",
+      };
 }
