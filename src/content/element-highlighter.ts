@@ -179,11 +179,8 @@ export function highlightElementInPage(
     }, 3600);
   };
 
-  if (typeof requestAnimationFrame === "function") {
-    requestAnimationFrame(applyFrame);
-  } else {
-    applyFrame();
-  }
+  // Apply synchronously so Side Panel / unfocused / non-VSync Chromium tabs never stall highlight rendering.
+  applyFrame();
 
   return { found: true, tagName: target.tagName.toLowerCase() };
 }
