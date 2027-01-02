@@ -29,7 +29,7 @@ export function escapeMarkdownCell(raw: string | number | null | undefined): str
 export function escapeCsvCell(raw: string | number | boolean | null | undefined): string {
   if (raw === null || raw === undefined) return "";
   let str = String(raw);
-  if (/^[=+\-@\t\r]/.test(str)) {
+  if (/^[=+\-@\t\r\n]/.test(str)) {
     str = "'" + str;
   }
   if (/[",\r\n]/.test(str)) {
@@ -60,10 +60,11 @@ export function exportMarkdownReport(
       : `# SerpHop Technical SEO, Redirect & 2026 GEO Diagnostic Report`
   );
   lines.push("");
+  const safeUrlInline = (bundle.url || "").replace(/[\r\n]/g, "").replace(/`/g, "%60");
   lines.push(
     isZh
-      ? `- **检测 URL**: \`${bundle.url.replace(/`/g, "%60")}\``
-      : `- **Target URL**: \`${bundle.url.replace(/`/g, "%60")}\``
+      ? `- **检测 URL**: \`${safeUrlInline}\``
+      : `- **Target URL**: \`${safeUrlInline}\``
   );
   lines.push(
     isZh
@@ -236,8 +237,9 @@ export function exportMarkdownReport(
       `- **/llms-full.txt**: **${g.llmsFullTxt.status}** — ${escapeMarkdownCell(isZh ? g.llmsFullTxt.reasonZh : g.llmsFullTxt.reasonEn)}`
     );
     if (g.sitemap) {
+      const safeSitemapUrl = (g.sitemap.fetchedUrl || "").replace(/[\r\n]/g, "").replace(/`/g, "%60");
       lines.push(
-        `- **Sitemap XML** (\`${g.sitemap.fetchedUrl.replace(/`/g, "%60")}\`): **${g.sitemap.status}** — ${escapeMarkdownCell(isZh ? g.sitemap.reasonZh : g.sitemap.reasonEn)}`
+        `- **Sitemap XML** (\`${safeSitemapUrl}\`): **${g.sitemap.status}** — ${escapeMarkdownCell(isZh ? g.sitemap.reasonZh : g.sitemap.reasonEn)}`
       );
     }
     lines.push(
@@ -315,7 +317,12 @@ export function formatHeadingsMarkdownOutline(headings: HeadingItem[]): string {
   return headings
     .map((h) => {
       const indent = "  ".repeat(Math.max(0, h.level - 1));
-      const cleanText = h.text.replace(/\r?\n/g, " ").trim() || "(empty)";
+      const cleanText =
+        h.text
+          .replace(/\r?\n|\r/g, " ")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .trim() || "(empty)";
       const flag = h.hidden ? " [hidden]" : "";
       return `${indent}- **H${h.level}** ${cleanText}${flag}`;
     })

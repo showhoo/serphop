@@ -107,6 +107,7 @@ const state: AppState = {
 
 let statusClearTimer: ReturnType<typeof setTimeout> | null = null;
 let lastAnnouncedStatus = "";
+let latestAuditRequestSeq = 0;
 let currentAuditGen = 0;
 let currentSsrGen = 0;
 let activeBrokenLinkAbort: AbortController | null = null;
@@ -1011,7 +1012,7 @@ export async function runFullAudit(options?: {
     cancelBrokenLinkCheck(true);
   }
 
-  const peekGen = currentAuditGen;
+  const reqSeq = ++latestAuditRequestSeq;
   let tabs: Array<{
     id?: number;
     windowId?: number;
@@ -1029,6 +1030,9 @@ export async function runFullAudit(options?: {
   const activeTab = tabs[0];
   if (!activeTab || typeof activeTab.id !== "number") return;
 
+  // If a newer runFullAudit call entered while we awaited tabs.query, yield so the latest trigger wins.
+  if (reqSeq !== latestAuditRequestSeq) return;
+
   const tabUrl = activeTab.url ?? "";
   const isSamePage = activeTab.id === state.activeTabId && tabUrl === state.activeUrl;
 
@@ -1036,9 +1040,6 @@ export async function runFullAudit(options?: {
   if (options?.preserveActiveLinkScanOnSamePage && isSamePage && state.checkingBrokenLinks) {
     return;
   }
-
-  // If another runFullAudit already started while we awaited tabs.query, yield to the newer generation
-  if (peekGen !== currentAuditGen) return;
 
   const gen = ++currentAuditGen;
   const ssrGen = ++currentSsrGen;

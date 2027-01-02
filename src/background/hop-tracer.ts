@@ -276,7 +276,9 @@ export class HopTracer {
       if (prev?.pendingClientSignal) {
         const sig = prev.pendingClientSignal;
         const maxWindow = sig.kind === "meta" ? 30000 : CLIENT_SIGNAL_STITCH_WINDOW_MS;
-        if (!sig.userActivated && Math.abs(now - sig.timestamp) <= maxWindow) {
+        const targetMatches =
+          !sig.targetUrl || urlsEquivalentIgnoreHash(sig.targetUrl, details.url);
+        if (!sig.userActivated && targetMatches && Math.abs(now - sig.timestamp) <= maxWindow) {
           const clientHop: RedirectHop = {
             index: prev.hops.length,
             requestId: `client-${sig.kind}-${Math.round(now)}`,
@@ -592,8 +594,13 @@ export class HopTracer {
           urlsEquivalentIgnoreHash(h.url, signal.fromUrl)
       );
 
+      const targetMatches =
+        !signal.targetUrl ||
+        urlsEquivalentIgnoreHash(signal.targetUrl, prev.initialUrl || prev.currentUrl);
+
       if (
         !hasClientHopAlready &&
+        targetMatches &&
         prev.previousChain &&
         urlsEquivalentIgnoreHash(prev.previousChain.url, signal.fromUrl) &&
         !urlsEquivalentIgnoreHash(prev.currentUrl, signal.fromUrl) &&
@@ -697,22 +704,57 @@ export class HopTracer {
       return updated;
     }
 
+    // Browser-initiated navigations (address bar, bookmark, omnibox, history back/forward)
+    // must never inherit an optimistic short-dwell pagehide js_redirect from the departing page.
+    const isBrowserInitiatedNavigation =
+      !details.transitionQualifiers?.includes("client_redirect") &&
+      (details.transitionType === "typed" ||
+        details.transitionType === "auto_bookmark" ||
+        details.transitionType === "generated" ||
+        details.transitionType === "keyword" ||
+        details.transitionType === "keyword_generated" ||
+        Boolean(details.transitionQualifiers?.includes("from_address_bar")) ||
+        Boolean(details.transitionQualifiers?.includes("forward_back")));
+
     // Clear stale session when navigation commits without webRequest (e.g. bfcache back/forward)
-    // so an older URL's redirect chain/badge never leaks onto the newly committed page.
-    let clearedStale = false;
+    // or unwind optimistic client-redirect stitching when the user initiated a fresh browser navigation.
+    let shouldNotify = false;
+    let notifySession: TabHopSession | null = null;
     await this.store.enqueueTabMutation(details.tabId, (prev) => {
       if (!prev) return prev;
       if (
         !urlsEquivalentIgnoreHash(prev.currentUrl, details.url) &&
         !urlsEquivalentIgnoreHash(prev.activeRequest?.url, details.url)
       ) {
-        clearedStale = true;
+        shouldNotify = true;
+        notifySession = null;
         return null;
+      }
+      if (isBrowserInitiatedNavigation) {
+        prev.previousChain = undefined;
+        prev.pendingClientSignal = undefined;
+        let lastClientIdx = -1;
+        for (let i = prev.hops.length - 1; i >= 0; i--) {
+          if (prev.hops[i]!.kind === "js_redirect" || prev.hops[i]!.kind === "meta_refresh") {
+            lastClientIdx = i;
+            break;
+          }
+        }
+        if (lastClientIdx >= 0) {
+          const remaining = prev.hops.slice(lastClientIdx + 1);
+          reindexHops(remaining);
+          prev.hops = remaining;
+          prev.initialUrl = remaining[0]?.url ?? prev.activeRequest?.url ?? details.url;
+          prev.totalLatencyMs = sumHopLatency(remaining);
+          prev.truncated = false;
+          shouldNotify = true;
+          notifySession = prev;
+        }
       }
       return prev;
     });
-    if (clearedStale) {
-      await this.notify(details.tabId, null);
+    if (shouldNotify) {
+      await this.notify(details.tabId, notifySession);
     }
 
     return null;

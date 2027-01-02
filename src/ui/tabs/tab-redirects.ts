@@ -160,10 +160,9 @@ export function renderRedirectsTab(
       metaBadges.push(el("span", { className: "pill pill-ok" }, ["HSTS"]));
     }
     if (hop.importantHeaders["x-robots-tag"]) {
+      const xRobotsText = `X-Robots: ${hop.importantHeaders["x-robots-tag"]}`;
       metaBadges.push(
-        el("span", { className: "pill pill-crit" }, [
-          `X-Robots: ${hop.importantHeaders["x-robots-tag"]}`,
-        ])
+        el("span", { className: "pill pill-crit", title: xRobotsText }, [xRobotsText])
       );
     }
 

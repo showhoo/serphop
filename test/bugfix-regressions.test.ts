@@ -6,6 +6,12 @@ import { describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { detectHeaderConflicts } from "../src/analyzers/header-conflicts.js";
 import {
+  buildCurlSnippet,
+  escapeCsvCell,
+  exportMarkdownReport,
+  formatHeadingsMarkdownOutline,
+} from "../src/analyzers/report-exporter.js";
+import {
   evaluateAgentOnPath,
   evaluateRobotsForUrl,
   extractApplicableXRobotsDirectives,
@@ -793,5 +799,235 @@ Disallow: /*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b$
       timeStamp: 4000,
     });
     assert.equal(await navStore.getTabSession(501), null, "Stale session must be cleared on bfcache/mismatched URL commit");
+  });
+
+  it("Round-2 Adversarial Hardening: neutralizes Markdown outline XSS & CSV/curl injection, prevents false typed-URL JS redirect stitching, and lets newer concurrent audits win", async () => {
+    // 1. formatHeadingsMarkdownOutline must neutralize <img/onerror>, <script>, and CR/LF
+    const mdOutline = formatHeadingsMarkdownOutline([
+      {
+        level: 1,
+        text: `<img src=x onerror=alert(1)>\r\n<script>evil()</script>`,
+        hidden: false,
+        selector: "h1",
+      },
+    ]);
+    assert.equal(/<(?:img|script)\b/i.test(mdOutline), false);
+    assert.ok(mdOutline.includes("&lt;img src=x onerror=alert(1)&gt;"));
+    assert.ok(mdOutline.includes("&lt;script&gt;evil()&lt;/script&gt;"));
+    assert.equal(mdOutline.includes("\n"), false);
+
+    // 2. escapeCsvCell neutralizes =, +, -, @, \t, \r, \n and quotes commas/newlines
+    for (const prefix of ["=", "+", "-", "@", "\t", "\r", "\n"]) {
+      const escaped = escapeCsvCell(`${prefix}CMD|' /C calc'!A0`);
+      assert.ok(
+        escaped.startsWith("'") || escaped.startsWith("\"'"),
+        `Expected formula prefix ${JSON.stringify(prefix)} to be neutralized, got ${escaped}`
+      );
+    }
+
+    // 3. buildCurlSnippet safely single-quotes ', `id`, $(whoami), spaces, and strips CR/LF
+    const shellCurl = buildCurlSnippet("http://127.0.0.1/test?q='$(whoami)'&b=`id`&s=a b\nrm -rf /");
+    assert.equal(shellCurl, "curl -IL --max-redirs 20 'http://127.0.0.1/test?q='\\''$(whoami)'\\''&b=`id`&s=a brm -rf /'");
+    assert.equal(/[\r\n]/.test(shellCurl), false);
+
+    // 4. exportMarkdownReport strips CR/LF in inline URL code spans
+    const mdReport = exportMarkdownReport(
+      {
+        generatedAt: "2027-01-02T00:00:00Z",
+        version: "0.1.0",
+        url: "https://example.com/a\n`evil`",
+        health: computeOverallHealthScore({
+          session: null,
+          snapshot: makeBaseSnapshot(),
+          headerIssues: [],
+          ssrDiff: null,
+          geo: null,
+        }),
+        session: null,
+        headerIssues: [],
+        snapshot: makeBaseSnapshot(),
+        ssrDiff: null,
+        geo: null,
+      },
+      "en"
+    );
+    assert.ok(mdReport.includes("- **Target URL**: `https://example.com/a%60evil%60`"));
+
+    // 5. HopTracer must unwind false short-dwell pagehide js_redirect on browser-initiated (typed/bookmark) navigations
+    //    and ignore mismatched pending meta-refresh targets, while preserving genuine client redirects!
+    const hopStore = new SessionStore();
+    const hopTracer = new HopTracer(hopStore);
+
+    // Page A loads via 301 -> 200
+    await hopTracer.handleBeforeRequest({
+      requestId: "r-old",
+      url: "https://example.com/r1",
+      method: "GET",
+      tabId: 610,
+      frameId: 0,
+      timeStamp: 1000,
+    });
+    await hopTracer.handleBeforeRedirect({
+      requestId: "r-old",
+      url: "https://example.com/r1",
+      redirectUrl: "https://example.com/r-final",
+      statusCode: 301,
+      tabId: 610,
+      frameId: 0,
+      fromCache: false,
+      timeStamp: 1020,
+    });
+    await hopTracer.handleCompleted({
+      requestId: "r-old",
+      url: "https://example.com/r-final",
+      statusCode: 200,
+      tabId: 610,
+      frameId: 0,
+      fromCache: false,
+      timeStamp: 1050,
+    });
+    // User types a brand-new URL in the address bar 1s later -> pagehide fires unactivated js signal!
+    await hopTracer.handleClientRedirectSignal(610, {
+      kind: "js",
+      fromUrl: "https://example.com/r-final",
+      dwellMs: 950,
+      userActivated: false,
+      timestamp: 2000,
+    });
+    await hopTracer.handleBeforeRequest({
+      requestId: "r-typed",
+      url: "https://example.com/fresh-typed",
+      method: "GET",
+      tabId: 610,
+      frameId: 0,
+      timeStamp: 2010,
+    });
+    await hopTracer.handleCompleted({
+      requestId: "r-typed",
+      url: "https://example.com/fresh-typed",
+      statusCode: 200,
+      tabId: 610,
+      frameId: 0,
+      fromCache: false,
+      timeStamp: 2040,
+    });
+    // Browser commits as typed/from_address_bar -> must unwind false js_redirect + old 301 chain!
+    await hopTracer.handleCommitted({
+      tabId: 610,
+      frameId: 0,
+      url: "https://example.com/fresh-typed",
+      transitionType: "typed",
+      transitionQualifiers: ["from_address_bar"],
+      timeStamp: 2045,
+    });
+
+    const typedSession = await hopStore.getTabSession(610);
+    assert.ok(typedSession);
+    assert.equal(typedSession.initialUrl, "https://example.com/fresh-typed");
+    assert.equal(typedSession.hops.length, 1);
+    assert.equal(typedSession.hops[0]!.kind, "final");
+
+    // Mismatched pending meta_refresh target must NOT stitch onto an unrelated navigation
+    await hopTracer.handleClientRedirectSignal(610, {
+      kind: "meta",
+      fromUrl: "https://example.com/fresh-typed",
+      targetUrl: "https://example.com/promo-target",
+      delaySec: 5,
+      userActivated: false,
+      timestamp: 2100,
+    });
+    await hopTracer.handleBeforeRequest({
+      requestId: "r-unrelated",
+      url: "https://example.com/other-page",
+      method: "GET",
+      tabId: 610,
+      frameId: 0,
+      timeStamp: 2500,
+    });
+    await hopTracer.handleCompleted({
+      requestId: "r-unrelated",
+      url: "https://example.com/other-page",
+      statusCode: 200,
+      tabId: 610,
+      frameId: 0,
+      fromCache: false,
+      timeStamp: 2520,
+    });
+    const unrelatedSession = await hopStore.getTabSession(610);
+    assert.ok(unrelatedSession);
+    assert.equal(unrelatedSession.hops.length, 1);
+    assert.equal(unrelatedSession.hops[0]!.url, "https://example.com/other-page");
+
+    // 6. Concurrent runFullAudit() where Call #2 enters while Call #1 is awaiting tabs.query():
+    //    Call #2 (newer trigger) MUST win instead of being dropped!
+    const g = globalThis as Record<string, unknown>;
+    const prevChrome = g.chrome;
+    const prevDoc = g.document;
+    let queryCall = 0;
+    let resolveQuery1!: (val: unknown) => void;
+    let resolveQuery2!: (val: unknown) => void;
+    try {
+      g.document = {
+        documentElement: { lang: "en", dataset: {} },
+        getElementById() {
+          return null;
+        },
+        querySelector() {
+          return null;
+        },
+      };
+      g.chrome = {
+        tabs: {
+          query() {
+            queryCall++;
+            if (queryCall === 1) {
+              return new Promise((r) => {
+                resolveQuery1 = r;
+              });
+            }
+            return new Promise((r) => {
+              resolveQuery2 = r;
+            });
+          },
+          sendMessage(_tabId: number, msg: { type?: string }) {
+            if (msg?.type === "SERPHOP_EXTRACT_DOM") {
+              return Promise.resolve({
+                ok: true,
+                snapshot: makeBaseSnapshot({ url: "https://example.com/newer-route" }),
+              });
+            }
+            return Promise.resolve({ ok: false });
+          },
+        },
+        runtime: {
+          sendMessage(msg: { type?: string }) {
+            if (msg?.type === "SERPHOP_GET_TAB_SESSION") {
+              return Promise.resolve({ ok: true, session: null });
+            }
+            return Promise.resolve({ ok: false });
+          },
+        },
+      };
+
+      const p1 = runFullAudit();
+      const p2 = runFullAudit();
+      // Older Call #1 resolves tabs.query FIRST with stale URL; newer Call #2 resolves second with fresh URL!
+      resolveQuery1([{ id: 91, windowId: 1, url: "https://example.com/stale-route" }]);
+      await new Promise((r) => setTimeout(r, 10));
+      resolveQuery2([{ id: 91, windowId: 1, url: "https://example.com/newer-route" }]);
+      await Promise.all([p1, p2]);
+
+      const finalState = getAppStateSnapshotForTest();
+      assert.equal(
+        finalState.activeUrl,
+        "https://example.com/newer-route",
+        "Newer concurrent runFullAudit trigger must win even if earlier tabs.query resolved first"
+      );
+    } finally {
+      if (prevChrome === undefined) delete g.chrome;
+      else g.chrome = prevChrome;
+      if (prevDoc === undefined) delete g.document;
+      else g.document = prevDoc;
+    }
   });
 });
