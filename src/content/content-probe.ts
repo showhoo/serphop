@@ -368,7 +368,18 @@ function bootstrapProbe(): void {
       (globalThis as AnyGlobal).chrome.runtime.onMessage.addListener(
         (message: AnyGlobal, _sender: unknown, sendResponse: (res: unknown) => void) => {
           if (!String(message?.type ?? "").startsWith("SERPHOP_")) return false;
-          void handleIncoming(message).then(sendResponse);
+          const safeSend = (res: unknown): void => {
+            try {
+              sendResponse(res);
+            } catch {
+              // Message channel closed before async probe settled
+            }
+          };
+          void handleIncoming(message)
+            .then(safeSend)
+            .catch((err: unknown) =>
+              safeSend({ ok: false, error: err instanceof Error ? err.message : String(err) })
+            );
           return true;
         }
       );

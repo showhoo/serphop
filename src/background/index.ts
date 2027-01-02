@@ -49,12 +49,12 @@ function registerTopLevelListeners(): void {
     const resSpec = getWebRequestExtraInfoSpec(["responseHeaders"], "responseHeaders");
 
     api.webRequest.onBeforeRequest.addListener((details: never) => {
-      void hopTracer.handleBeforeRequest(details);
+      void hopTracer.handleBeforeRequest(details).catch(() => {});
     }, filter);
 
     api.webRequest.onBeforeSendHeaders.addListener(
       (details: never) => {
-        void hopTracer.handleBeforeSendHeaders(details);
+        void hopTracer.handleBeforeSendHeaders(details).catch(() => {});
       },
       filter,
       reqSpec
@@ -62,7 +62,7 @@ function registerTopLevelListeners(): void {
 
     api.webRequest.onHeadersReceived.addListener(
       (details: never) => {
-        void hopTracer.handleHeadersReceived(details);
+        void hopTracer.handleHeadersReceived(details).catch(() => {});
       },
       filter,
       resSpec
@@ -70,7 +70,7 @@ function registerTopLevelListeners(): void {
 
     api.webRequest.onBeforeRedirect.addListener(
       (details: never) => {
-        void hopTracer.handleBeforeRedirect(details);
+        void hopTracer.handleBeforeRedirect(details).catch(() => {});
       },
       filter,
       resSpec
@@ -78,21 +78,21 @@ function registerTopLevelListeners(): void {
 
     api.webRequest.onCompleted.addListener(
       (details: never) => {
-        void hopTracer.handleCompleted(details);
+        void hopTracer.handleCompleted(details).catch(() => {});
       },
       filter,
       resSpec
     );
 
     api.webRequest.onErrorOccurred.addListener((details: never) => {
-      void hopTracer.handleErrorOccurred(details);
+      void hopTracer.handleErrorOccurred(details).catch(() => {});
     }, filter);
   }
 
   // 2. webNavigation state machine & SPA pushState hooks
   if (api.webNavigation) {
     api.webNavigation.onCommitted.addListener((details: { tabId: number; frameId: number; url: string; transitionType?: string; transitionQualifiers?: string[]; timeStamp: number }) => {
-      void hopTracer.handleCommitted(details);
+      void hopTracer.handleCommitted(details).catch(() => {});
     });
 
     api.webNavigation.onHistoryStateUpdated.addListener(
@@ -113,13 +113,13 @@ function registerTopLevelListeners(): void {
   // 3. Tab close cleanup & startup housekeeping
   if (api.tabs?.onRemoved) {
     api.tabs.onRemoved.addListener((tabId: number) => {
-      void sessionStore.removeTabSession(tabId);
+      void sessionStore.removeTabSession(tabId).catch(() => {});
     });
   }
 
   if (api.runtime?.onStartup) {
     api.runtime.onStartup.addListener(() => {
-      void sessionStore.cleanupEphemeralLocalOnStartup();
+      void sessionStore.cleanupEphemeralLocalOnStartup().catch(() => {});
     });
   }
 

@@ -19,6 +19,11 @@ import { HopTracer } from "../src/background/hop-tracer.js";
 import { SessionStore } from "../src/background/session-store.js";
 import { detectImageFormat } from "../src/content/dom-extractor.js";
 import { buildUniqueSelector } from "../src/content/element-highlighter.js";
+import {
+  isBrowserRestrictedStoreUrl,
+  isInspectablePageUrl,
+  type StorageAreaLike,
+} from "../src/shared/browser-api.js";
 import type { DomSeoSnapshot, TabHopSession } from "../src/shared/types.js";
 import {
   getAppStateSnapshotForTest,
@@ -670,5 +675,123 @@ Disallow: /*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b$
       detectImageFormat("https://example.com/uploads/hero.png", cfImg as unknown as Element),
       { format: "avif", isLegacy: false }
     );
+  });
+
+  it("Audit Hardening: serializes concurrent SessionStore LRU updates on SW restart and clears stale sessions on restricted/mismatched navigations", async () => {
+    // 1. Concurrent SW-restart LRU race test with async storage latency
+    const backing = new Map<string, unknown>([
+      ["serphop_tab_lru", [1, 2, 3]],
+      ["tab:1", { tabId: 1, initialUrl: "https://a.test", currentUrl: "https://a.test", hops: [], truncated: false, totalLatencyMs: 0, updatedAt: 1, spaNavCount: 0 }],
+      ["tab:2", { tabId: 2, initialUrl: "https://b.test", currentUrl: "https://b.test", hops: [], truncated: false, totalLatencyMs: 0, updatedAt: 2, spaNavCount: 0 }],
+      ["tab:3", { tabId: 3, initialUrl: "https://c.test", currentUrl: "https://c.test", hops: [], truncated: false, totalLatencyMs: 0, updatedAt: 3, spaNavCount: 0 }],
+    ]);
+    const slowArea: StorageAreaLike = {
+      async get(keys) {
+        await new Promise((r) => setTimeout(r, 8));
+        if (keys === null || keys === undefined) return Object.fromEntries(backing.entries());
+        const arr = Array.isArray(keys) ? keys : typeof keys === "string" ? [keys] : Object.keys(keys);
+        const out: Record<string, unknown> = {};
+        for (const k of arr) {
+          if (backing.has(k)) out[k] = structuredClone(backing.get(k));
+        }
+        return out;
+      },
+      async set(items) {
+        await new Promise((r) => setTimeout(r, 4));
+        for (const [k, v] of Object.entries(items)) backing.set(k, structuredClone(v));
+      },
+      async remove(keys) {
+        await new Promise((r) => setTimeout(r, 4));
+        for (const k of Array.isArray(keys) ? keys : [keys]) backing.delete(k);
+      },
+    };
+
+    const restartedStore = new SessionStore({ area: slowArea, maxTabs: 5 });
+    // Fire 8 distinct tabs concurrently right after simulated SW restart
+    await Promise.all(
+      [10, 11, 12, 13, 14, 15, 16, 17].map((tabId) =>
+        restartedStore.enqueueTabMutation(tabId, () => ({
+          tabId,
+          initialUrl: `https://t${tabId}.example.com/`,
+          currentUrl: `https://t${tabId}.example.com/`,
+          hops: [],
+          truncated: false,
+          totalLatencyMs: 0,
+          updatedAt: Date.now(),
+          spaNavCount: 0,
+        }))
+      )
+    );
+    assert.equal(restartedStore.getTrackedTabCount(), 5, "LRU count must strictly cap at maxTabs=5 under concurrency");
+    const persistedLru = backing.get("serphop_tab_lru") as number[];
+    assert.equal(persistedLru.length, 5, "Persisted storage LRU must have exact 5 tracked tab IDs");
+    const persistedTabKeys = Array.from(backing.keys()).filter((k) => k.startsWith("tab:"));
+    assert.equal(persistedTabKeys.length, 5, "Zero orphaned tab:* entries may remain in storage after concurrent eviction");
+
+    // 2. Browser-restricted store URLs & stale session clearing on committed navigation
+    assert.equal(isBrowserRestrictedStoreUrl("https://chromewebstore.google.com/detail/foo"), true);
+    assert.equal(isBrowserRestrictedStoreUrl("https://chrome.google.com/webstore/category/extensions"), true);
+    assert.equal(isBrowserRestrictedStoreUrl("https://microsoftedge.microsoft.com/addons/detail/foo"), true);
+    assert.equal(isBrowserRestrictedStoreUrl("https://addons.mozilla.org/en-US/firefox/"), true);
+    assert.equal(isBrowserRestrictedStoreUrl("https://example.com/"), false);
+    assert.equal(isInspectablePageUrl("https://chromewebstore.google.com/"), false);
+    assert.equal(isInspectablePageUrl("chrome://extensions/"), false);
+    assert.equal(isInspectablePageUrl("https://example.com/"), true);
+
+    const navStore = new SessionStore();
+    const tracer = new HopTracer(navStore);
+    await tracer.handleBeforeRequest({
+      requestId: "prev-1",
+      url: "https://site-a.example.com/old",
+      method: "GET",
+      tabId: 500,
+      frameId: 0,
+      timeStamp: 1000,
+    });
+    await tracer.handleCompleted({
+      requestId: "prev-1",
+      url: "https://site-a.example.com/old",
+      statusCode: 200,
+      tabId: 500,
+      frameId: 0,
+      fromCache: false,
+      timeStamp: 1020,
+    });
+    assert.ok(await navStore.getTabSession(500));
+
+    // Navigating to Chrome Web Store must clear stale session from site-a
+    await tracer.handleCommitted({
+      tabId: 500,
+      frameId: 0,
+      url: "https://chromewebstore.google.com/",
+      timeStamp: 2000,
+    });
+    assert.equal(await navStore.getTabSession(500), null, "Stale session must be cleared on Chrome Web Store navigation");
+
+    // Navigating to a different normal URL via bfcache (no webRequest) must also clear stale session
+    await tracer.handleBeforeRequest({
+      requestId: "prev-2",
+      url: "https://site-a.example.com/page-1",
+      method: "GET",
+      tabId: 501,
+      frameId: 0,
+      timeStamp: 3000,
+    });
+    await tracer.handleCompleted({
+      requestId: "prev-2",
+      url: "https://site-a.example.com/page-1",
+      statusCode: 200,
+      tabId: 501,
+      frameId: 0,
+      fromCache: false,
+      timeStamp: 3030,
+    });
+    await tracer.handleCommitted({
+      tabId: 501,
+      frameId: 0,
+      url: "https://site-b.example.com/bfcache-page",
+      timeStamp: 4000,
+    });
+    assert.equal(await navStore.getTabSession(501), null, "Stale session must be cleared on bfcache/mismatched URL commit");
   });
 });

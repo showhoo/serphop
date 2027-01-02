@@ -14,7 +14,8 @@ export class SessionStore {
   private readonly maxTabs: number;
   private readonly hotCache = new Map<number, TabHopSession>();
   private readonly writeQueues = new Map<number, Promise<TabHopSession | null>>();
-  private lruLoaded = false;
+  private lruLoadPromise: Promise<void> | null = null;
+  private lruQueue: Promise<void> = Promise.resolve();
   private lruOrder: number[] = [];
 
   constructor(options?: { area?: StorageAreaLike; isFallbackLocal?: boolean; maxTabs?: number }) {
@@ -33,59 +34,74 @@ export class SessionStore {
     return this.isFallbackLocal ? `_ephemeral_tab:${tabId}` : `tab:${tabId}`;
   }
 
-  private async ensureLruLoaded(): Promise<void> {
-    if (this.lruLoaded) return;
-    this.lruLoaded = true;
-    if (!this.customArea) return;
-    try {
-      const raw = await this.customArea.get(LRU_STORAGE_KEY);
-      const arr = raw[LRU_STORAGE_KEY];
-      if (Array.isArray(arr)) {
-        this.lruOrder = arr.filter((id): id is number => typeof id === "number");
-      }
-    } catch {
-      // Ignore storage read failure; keep in-memory LRU
-    }
-  }
-
-  private async touchLru(tabId: number): Promise<number[]> {
-    await this.ensureLruLoaded();
-    this.lruOrder = this.lruOrder.filter((id) => id !== tabId);
-    this.lruOrder.push(tabId);
-
-    const evicted: number[] = [];
-    while (this.lruOrder.length > this.maxTabs) {
-      const oldest = this.lruOrder.shift();
-      if (oldest !== undefined) {
-        evicted.push(oldest);
-        this.hotCache.delete(oldest);
-      }
-    }
-
-    if (this.customArea) {
+  private ensureLruLoaded(): Promise<void> {
+    if (this.lruLoadPromise) return this.lruLoadPromise;
+    this.lruLoadPromise = (async () => {
+      if (!this.customArea) return;
       try {
-        if (evicted.length > 0) {
-          await this.customArea.remove(evicted.map((id) => this.tabKey(id)));
+        const raw = await this.customArea.get(LRU_STORAGE_KEY);
+        const arr = raw[LRU_STORAGE_KEY];
+        if (Array.isArray(arr)) {
+          this.lruOrder = arr.filter((id): id is number => typeof id === "number");
         }
-        await this.customArea.set({ [LRU_STORAGE_KEY]: [...this.lruOrder] });
       } catch {
-        // Ignore quota/storage transient error
+        // Ignore storage read failure; keep in-memory LRU
       }
-    }
-    return evicted;
+    })();
+    return this.lruLoadPromise;
   }
 
-  private async removeFromLru(tabId: number): Promise<void> {
-    await this.ensureLruLoaded();
-    const beforeLen = this.lruOrder.length;
-    this.lruOrder = this.lruOrder.filter((id) => id !== tabId);
-    if (this.customArea && this.lruOrder.length !== beforeLen) {
-      try {
-        await this.customArea.set({ [LRU_STORAGE_KEY]: [...this.lruOrder] });
-      } catch {
-        // Ignore
+  private enqueueLruOp<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.lruQueue.then(fn, fn);
+    this.lruQueue = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  }
+
+  private touchLru(tabId: number): Promise<number[]> {
+    return this.enqueueLruOp(async () => {
+      await this.ensureLruLoaded();
+      this.lruOrder = this.lruOrder.filter((id) => id !== tabId);
+      this.lruOrder.push(tabId);
+
+      const evicted: number[] = [];
+      while (this.lruOrder.length > this.maxTabs) {
+        const oldest = this.lruOrder.shift();
+        if (oldest !== undefined) {
+          evicted.push(oldest);
+          this.hotCache.delete(oldest);
+        }
       }
-    }
+
+      if (this.customArea) {
+        try {
+          if (evicted.length > 0) {
+            await this.customArea.remove(evicted.map((id) => this.tabKey(id)));
+          }
+          await this.customArea.set({ [LRU_STORAGE_KEY]: [...this.lruOrder] });
+        } catch {
+          // Ignore quota/storage transient error
+        }
+      }
+      return evicted;
+    });
+  }
+
+  private removeFromLru(tabId: number): Promise<void> {
+    return this.enqueueLruOp(async () => {
+      await this.ensureLruLoaded();
+      const beforeLen = this.lruOrder.length;
+      this.lruOrder = this.lruOrder.filter((id) => id !== tabId);
+      if (this.customArea && this.lruOrder.length !== beforeLen) {
+        try {
+          await this.customArea.set({ [LRU_STORAGE_KEY]: [...this.lruOrder] });
+        } catch {
+          // Ignore
+        }
+      }
+    });
   }
 
   private async loadRawSession(tabId: number): Promise<TabHopSession | null> {

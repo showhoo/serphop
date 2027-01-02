@@ -65,7 +65,11 @@ export function renderRedirectsTab(
         el("div", { className: "muted mono" }, [
           hops.length <= 1
             ? `${t(loc, "directHit")} · ${session?.totalLatencyMs ?? 0}ms`
-            : `${hops.length} steps · ${session?.totalLatencyMs ?? 0}ms total`,
+            : pickText(
+                loc,
+                `${hops.length} steps · ${session?.totalLatencyMs ?? 0}ms total`,
+                `共 ${hops.length} 步 · 总耗时 ${session?.totalLatencyMs ?? 0}ms`
+              ),
         ]),
       ]),
       el("div", { className: "filter-group" }, [

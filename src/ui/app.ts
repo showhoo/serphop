@@ -7,6 +7,7 @@
 import {
   detectHeaderConflicts,
   getAuthoritativeHttpHop,
+  normalizeUrlForCompare,
 } from "../analyzers/header-conflicts.js";
 import {
   validateLlmsDocument,
@@ -29,7 +30,9 @@ import { computeGeoAuditScore, computeOverallHealthScore } from "../analyzers/sc
 import {
   getLocalStorageArea,
   getRawExtensionApi,
+  isBrowserRestrictedStoreUrl,
   isHttpUrl,
+  isInspectablePageUrl,
   sendRuntimeMessage,
   sendTabMessage,
 } from "../shared/browser-api.js";
@@ -583,8 +586,12 @@ function updateTopSummaryBar(): void {
 
   if (netPill) {
     const hops = state.session?.hops ?? [];
-    if (!isHttpUrl(state.activeUrl) || hops.length === 0) {
-      netPill.textContent = isHttpUrl(state.activeUrl) ? "200" : "LOCAL";
+    if (!isInspectablePageUrl(state.activeUrl) || hops.length === 0) {
+      netPill.textContent = isBrowserRestrictedStoreUrl(state.activeUrl)
+        ? "RESTRICTED"
+        : isHttpUrl(state.activeUrl)
+          ? "200"
+          : "LOCAL";
       netPill.className = "pill pill-neutral";
     } else {
       const redirects = hops.filter(
@@ -641,6 +648,9 @@ function updateTopSummaryBar(): void {
 
 function renderNonHttpPlaceholder(): void {
   const loc = state.locale;
+  const isStoreRestricted = isBrowserRestrictedStoreUrl(state.activeUrl);
+  const titleKey = isStoreRestricted ? "restrictedStoreTitle" : "nonHttpTitle";
+  const descKey = isStoreRestricted ? "restrictedStoreDesc" : "nonHttpDesc";
   const panelIds = [
     "panel-overview",
     "panel-hops",
@@ -656,8 +666,8 @@ function renderNonHttpPlaceholder(): void {
       p,
       el("div", { className: "panel-inner" }, [
         el("div", { className: "card" }, [
-          el("h2", { className: "section-title" }, [t(loc, "nonHttpTitle")]),
-          el("div", { className: "muted" }, [t(loc, "nonHttpDesc")]),
+          el("h2", { className: "section-title" }, [t(loc, titleKey)]),
+          el("div", { className: "muted" }, [t(loc, descKey)]),
         ]),
       ])
     );
@@ -667,7 +677,7 @@ function renderNonHttpPlaceholder(): void {
 function renderAllTabs(): void {
   updateTopSummaryBar();
 
-  if (!isHttpUrl(state.activeUrl) || !state.health) {
+  if (!isInspectablePageUrl(state.activeUrl) || !state.health) {
     renderNonHttpPlaceholder();
     return;
   }
@@ -1045,7 +1055,7 @@ export async function runFullAudit(options?: {
   }
   state.activeUrl = tabUrl;
 
-  if (!isHttpUrl(tabUrl)) {
+  if (!isInspectablePageUrl(tabUrl)) {
     cancelBrokenLinkCheck(true);
     state.session = null;
     state.snapshot = null;
@@ -1073,7 +1083,15 @@ export async function runFullAudit(options?: {
 
   if (gen !== currentAuditGen) return;
 
-  state.session = syncLiveProbedSessionNoindex(sessionRes.session ?? null, snapshot);
+  // Guard against stale sessions from a prior page (e.g. bfcache back/forward or blocked webRequest)
+  const rawSession = sessionRes.session ?? null;
+  const matchingSession =
+    rawSession &&
+    normalizeUrlForCompare(rawSession.currentUrl) === normalizeUrlForCompare(tabUrl)
+      ? rawSession
+      : null;
+
+  state.session = syncLiveProbedSessionNoindex(matchingSession, snapshot);
   state.snapshot = snapshot;
 
   // Render first frame immediately (< 80ms) before network GEO, Live Header Probe & SSR Diff settle

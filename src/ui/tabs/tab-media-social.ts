@@ -9,7 +9,7 @@ import {
   mountSafeChildren,
   sanitizeImageSrc,
 } from "../../shared/dom-safe.js";
-import { t } from "../../shared/i18n.js";
+import { pickText, t } from "../../shared/i18n.js";
 import type { DomSeoSnapshot } from "../../shared/types.js";
 import type { UiActionContext } from "../ui-helpers.js";
 
@@ -20,15 +20,18 @@ function buildSocialPreviewCard(params: {
   title: string;
   description: string;
   cardTypeBadge: string;
+  locale: "en" | "zh-CN";
 }): HTMLElement {
   const fallbackUri = createSocialFallbackSvgDataUri(
-    params.imageUrl ? "Image blocked or unreachable" : "No og:image / twitter:image"
+    params.imageUrl
+      ? pickText(params.locale, "Image blocked or unreachable", "图片无法加载或被拦截")
+      : pickText(params.locale, "No og:image / twitter:image", "未声明社交预览图")
   );
 
   const imgEl = el("img", {
     className: "social-img",
     src: params.imageUrl ?? undefined,
-    alt: params.title || "Social preview",
+    alt: params.title || pickText(params.locale, "Social preview", "社交卡片预览"),
     referrerPolicy: "no-referrer",
   });
   if (!params.imageUrl) {
@@ -48,9 +51,14 @@ function buildSocialPreviewCard(params: {
         el("span", { className: "social-domain" }, [`${params.networkLabel} · ${params.domain}`]),
         el("span", { className: "pill pill-neutral" }, [params.cardTypeBadge]),
       ]),
-      el("div", { className: "social-title" }, [params.title || "(missing social title)"]),
+      el("div", { className: "social-title" }, [
+        params.title || pickText(params.locale, "(missing social title)", "（缺失社交卡片标题）"),
+      ]),
       el("div", { className: "social-desc" }, [
-        (params.description || "(missing social description)").slice(0, 160),
+        (
+          params.description ||
+          pickText(params.locale, "(missing social description)", "（缺失社交卡片描述）")
+        ).slice(0, 160),
       ]),
     ]),
   ]);
@@ -100,6 +108,7 @@ export function renderMediaSocialTab(
         title: og["og:title"] || snapshot.title,
         description: og["og:description"] || snapshot.metaDescription,
         cardTypeBadge: og["og:type"] || "website",
+        locale: loc,
       }),
       buildSocialPreviewCard({
         networkLabel: "X / Twitter",
@@ -108,6 +117,7 @@ export function renderMediaSocialTab(
         title: tw["twitter:title"] || og["og:title"] || snapshot.title,
         description: tw["twitter:description"] || og["og:description"] || snapshot.metaDescription,
         cardTypeBadge: tw["twitter:card"] || "summary_large_image",
+        locale: loc,
       }),
     ]),
   ]);
@@ -123,7 +133,9 @@ export function renderMediaSocialTab(
   const mediaCard = el("div", { className: "card" }, [
     el("h2", { className: "section-title" }, [
       t(loc, "mediaHeading"),
-      el("span", { className: "pill pill-neutral" }, [`${ic.total} imgs`]),
+      el("span", { className: "pill pill-neutral" }, [
+        pickText(loc, `${ic.total} imgs`, `${ic.total} 张`),
+      ]),
     ]),
     el("div", { className: "filter-group" }, [
       el("span", { className: ic.missingAlt > 0 ? "pill pill-crit" : "pill pill-ok" }, [

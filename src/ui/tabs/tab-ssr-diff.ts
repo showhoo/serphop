@@ -37,7 +37,11 @@ export function renderSsrDiffTab(
         el("div", { className: "section-title" }, [t(loc, "ssrRelianceTitle")]),
         ssrDiff && !ssrDiff.error
           ? el("div", { className: "mono" }, [
-              `SSR: ${ssrDiff.ssrWordCount} words · CSR: ${ssrDiff.csrWordCount} words`,
+              pickText(
+                loc,
+                `SSR: ${ssrDiff.ssrWordCount} words · CSR: ${ssrDiff.csrWordCount} words`,
+                `SSR: ${ssrDiff.ssrWordCount} 词 · CSR: ${ssrDiff.csrWordCount} 词`
+              ),
             ])
           : el("div", { className: "muted" }, [ssrDiff?.error ?? "—"]),
       ]),

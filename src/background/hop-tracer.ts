@@ -3,7 +3,7 @@
  * Combines observational `webRequest`, `webNavigation`, and `document_start` client signals
  * (solving Firefox Bugzilla #1595621 missing `client_redirect` qualifiers & Chromium SW restarts).
  */
-import { isHttpUrl } from "../shared/browser-api.js";
+import { isBrowserRestrictedStoreUrl, isHttpUrl } from "../shared/browser-api.js";
 import {
   CLIENT_SIGNAL_STITCH_WINDOW_MS,
   IMPORTANT_SEO_HEADERS,
@@ -644,7 +644,7 @@ export class HopTracer {
   public async handleCommitted(details: WebNavCommittedDetails): Promise<TabHopSession | null> {
     if (details.tabId < 0 || details.frameId !== 0) return null;
 
-    if (!isHttpUrl(details.url)) {
+    if (!isHttpUrl(details.url) || isBrowserRestrictedStoreUrl(details.url)) {
       if (details.url === "about:blank") return null;
       await this.store.removeTabSession(details.tabId);
       await this.notify(details.tabId, null);
@@ -695,6 +695,24 @@ export class HopTracer {
       });
       await this.notify(details.tabId, updated);
       return updated;
+    }
+
+    // Clear stale session when navigation commits without webRequest (e.g. bfcache back/forward)
+    // so an older URL's redirect chain/badge never leaks onto the newly committed page.
+    let clearedStale = false;
+    await this.store.enqueueTabMutation(details.tabId, (prev) => {
+      if (!prev) return prev;
+      if (
+        !urlsEquivalentIgnoreHash(prev.currentUrl, details.url) &&
+        !urlsEquivalentIgnoreHash(prev.activeRequest?.url, details.url)
+      ) {
+        clearedStale = true;
+        return null;
+      }
+      return prev;
+    });
+    if (clearedStale) {
+      await this.notify(details.tabId, null);
     }
 
     return null;

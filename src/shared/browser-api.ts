@@ -23,6 +23,30 @@ export function isHttpUrl(url?: string | null): boolean {
   return /^https?:\/\//i.test(url.trim());
 }
 
+/**
+ * Returns true for browser-protected extension gallery pages where Chromium/Edge/Firefox
+ * strictly block content scripts, `scripting.executeScript`, and observational `webRequest`.
+ */
+export function isBrowserRestrictedStoreUrl(url?: string | null): boolean {
+  if (!isHttpUrl(url)) return false;
+  try {
+    const parsed = new URL(url!.trim());
+    const host = parsed.hostname.toLowerCase();
+    const pathname = parsed.pathname.toLowerCase();
+    if (host === "chromewebstore.google.com") return true;
+    if (host === "chrome.google.com" && pathname.startsWith("/webstore")) return true;
+    if (host === "microsoftedge.microsoft.com" && pathname.startsWith("/addons")) return true;
+    if (host === "addons.mozilla.org") return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function isInspectablePageUrl(url?: string | null): boolean {
+  return isHttpUrl(url) && !isBrowserRestrictedStoreUrl(url);
+}
+
 function wrapStorageArea(rawArea: AnyApi): StorageAreaLike {
   return {
     async get(keys?: string | string[] | Record<string, unknown> | null): Promise<Record<string, unknown>> {
@@ -115,10 +139,17 @@ export function registerRuntimeMessageListener(
   if (g.chrome?.runtime?.onMessage) {
     g.chrome.runtime.onMessage.addListener(
       (message: AnyApi, sender: AnyApi, sendResponse: (res: unknown) => void) => {
+        const safeSend = (payload: unknown): void => {
+          try {
+            sendResponse(payload);
+          } catch {
+            // Message channel closed before async handler settled
+          }
+        };
         Promise.resolve(handler(message, sender))
-          .then(sendResponse)
+          .then(safeSend)
           .catch((err: unknown) =>
-            sendResponse({
+            safeSend({
               ok: false,
               error: err instanceof Error ? err.message : String(err),
             })

@@ -189,7 +189,13 @@ export function renderGeoSchemaTab(
     schemaChildren.push(
       el("div", { className: "card card-crit" }, [
         el("div", { className: "kv-head" }, [
-          el("span", {}, [`Block #${err.blockIndex} Syntax Error (Line ${err.line}, Col ${err.column})`]),
+          el("span", {}, [
+            pickText(
+              loc,
+              `Block #${err.blockIndex} Syntax Error (Line ${err.line}, Col ${err.column})`,
+              `第 #${err.blockIndex} 块语法错误（第 ${err.line} 行，第 ${err.column} 列）`
+            ),
+          ]),
           el("span", { className: "pill pill-crit" }, [`offset ${err.offset}`]),
         ]),
         el("div", { className: "mono muted" }, [err.message]),
@@ -207,8 +213,10 @@ export function renderGeoSchemaTab(
           el("summary", {}, [
             `${ent.types.join(", ")} — ${ent.name.slice(0, 48)} `,
             ent.missingFields.length > 0
-              ? el("span", { className: "pill pill-warn" }, [`-${ent.missingFields.length} fields`])
-              : el("span", { className: "pill pill-ok" }, ["COMPLETE"]),
+              ? el("span", { className: "pill pill-warn" }, [
+                  pickText(loc, `-${ent.missingFields.length} fields`, `缺 ${ent.missingFields.length} 项`),
+                ])
+              : el("span", { className: "pill pill-ok" }, [pickText(loc, "COMPLETE", "完整")]),
             ent.authoritySameAs.length > 0
               ? el("span", { className: "pill pill-accent" }, [`sameAs ×${ent.authoritySameAs.length}`])
               : null,

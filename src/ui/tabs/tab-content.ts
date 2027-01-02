@@ -226,6 +226,10 @@ export function renderContentOutlineTab(
 
   renderLinkRows();
 
+  const emptyOrPseudoCount = snapshot.links.filter(
+    (l) => l.isEmptyAnchor || l.isJsPseudo
+  ).length;
+
   const linksCard = el("div", { className: "card" }, [
     el("div", { className: "toolbar-row" }, [
       el("h2", { className: "section-title" }, [t(loc, "linksHeading")]),
@@ -276,7 +280,7 @@ export function renderContentOutlineTab(
       makeFilterBtn("internal", t(loc, "filterInternal"), lc.internal),
       makeFilterBtn("external", t(loc, "filterExternal"), lc.external),
       makeFilterBtn("nofollow", t(loc, "filterNofollow"), lc.nofollow),
-      makeFilterBtn("empty", t(loc, "filterEmptyAnchor"), lc.emptyAnchor + lc.jsPseudo),
+      makeFilterBtn("empty", t(loc, "filterEmptyAnchor"), emptyOrPseudoCount),
     ]),
     el("div", { className: "toolbar-row", style: { width: "100%" } }, [
       el("input", {
